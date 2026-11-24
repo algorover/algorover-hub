@@ -1,0 +1,18 @@
+{
+  "plugins": [
+    {
+      "name": "algorover",
+      "source": "./plugins/codebuddy/algorover",
+      "description": "Lightweight router for the local AlgoRover Live Runtime Host.",
+      "version": "0.0.20"
+    }
+  ],
+  "name": "algorover",
+  "owner": {
+    "name": "AlgoRover"
+  },
+  "description": "Official AlgoRover Live plugin.",
+  "metadata": {
+    "description": "Official AlgoRover Live plugin."
+  }
+}

@@ -55,12 +55,12 @@ const APP_RESOURCES = Object.freeze({
   "activities-v1": { file: "activities.html", dashboardLinks: false },
 });
 const profile = process.argv[2];
-if (!new Set(["research", "live"]).has(profile)) fatal("invalid_profile");
+if (profile !== "live") fatal("invalid_profile");
 
 const root = dirname(fileURLToPath(import.meta.url));
 const DISCOVER_INPUT_SCHEMA = readDiscoverSchema();
 // What the model may pass: the discover request without include_access, which Live always adds itself
-// so result cards can mark redeem-code strategies (Research has no redeem codes).
+// so result cards can mark redeem-code strategies.
 // strategy_id is the resolver's own: a full Strategy ID names one strategy, so the answer is that strategy
 // or "not found", never the best-ranked look-alike (executeStrategySearch).
 const STRATEGY_ID_PATTERN = "^[a-z0-9]+(?:-[a-z0-9]+)*$";
@@ -149,9 +149,9 @@ async function handleRequest(request) {
       return errorResponse(id, -32602, "invalid_tool_call");
     }
     // Reads market data only and always answers: missing data is a normal "unavailable" result.
-    if (name === FUNDING_TOOL_NAME && profile === "live") return resultResponse(id, await executeFundingOpportunities(argumentsValue));
+    if (name === FUNDING_TOOL_NAME) return resultResponse(id, await executeFundingOpportunities(argumentsValue));
     // Reads the published activities only and always answers: none, or unreadable, is a normal result.
-    if (name === ACTIVITIES_TOOL_NAME && profile === "live") return resultResponse(id, await executeActivities(argumentsValue));
+    if (name === ACTIVITIES_TOOL_NAME) return resultResponse(id, await executeActivities(argumentsValue));
     if (!(name in LIFECYCLE_HANDLERS) && !CARD_TOOL_NAMES.has(name) && (HOST_TOOL_NAMES.has(name) || ["algorover_strategy_search", "algorover_strategy_recommend", "algorover_onboarding_open", "algorover_dashboard_open", "algorover_redeem_code_open"].includes(name))) {
       const ready = await ensureForUse();
       if (ready !== null) return resultResponse(id, toolResult(ready, true));
@@ -171,8 +171,8 @@ async function handleRequest(request) {
       if (!new Set(["en", "ko", "zh-CN", "zh-TW"]).has(locale)) throw new BridgeError("invalid_locale");
       const connection = await healthyConnection();
       if (connection === null) return resultResponse(id, toolResult({ ...(await runtimeStatus()), message: "runtime_not_ready" }, true));
-      // The Host issues the view and keeps its answers and recommendation; the thread id in _meta
-      // (Codex) binds the view to this conversation.
+      // The Host issues the view and keeps its answers and recommendation; client metadata
+      // binds the view to this conversation when the assistant supports it.
       const opened = await forward(connection, { jsonrpc: "2.0", id: "bridge-view-open", method: "tools/call", params: {
         name: "algorover_view_open", arguments: { kind: "onboarding", params: { locale } },
         ...(isPlainObject(request.params?._meta) ? { _meta: request.params._meta } : {}),
@@ -279,7 +279,7 @@ function lifecycleTools(runtimeId = null) {
     properties: {
       state: { enum: ["ready", "stopped", "not_installed", "update_required", "awaiting_confirmation", "deferred", "stale_session", "error"] },
       switch: { type: ["object", "null"] },
-      profile: { enum: ["live", "research"] },
+      profile: { enum: ["live"] },
       plugin_id: { type: "string" },
       environment: { enum: ["production", "local"] },
       plugin_version: { type: "string" },
@@ -295,6 +295,7 @@ function lifecycleTools(runtimeId = null) {
       required_action: { type: ["string", "null"] },
       message: { type: ["string", "null"] },
       placement: { enum: ["local", "remote"] },
+      service_mode: { type: ["string", "null"] },
       node_version: { type: "string" },
       node_required: { type: "string" },
     },
@@ -328,9 +329,9 @@ function lifecycleTools(runtimeId = null) {
   });
   tools.push({
     name: "algorover_onboarding_open", title: "Open Strategy Onboarding",
-    description: `Open the interactive seven-question strategy onboarding and show its owner-computed recommendation in the same App.${profile === "live" ? " A Live plugin mention with no other message content requests this onboarding after Dashboard opens." : ""}`,
+    description: `Open the interactive seven-question strategy onboarding and show its owner-computed recommendation in the same App. A Live plugin mention with no other message content requests this onboarding after Dashboard opens.`,
     inputSchema: { type: "object", properties: { locale: { enum: ["en", "ko", "zh-CN", "zh-TW"] } }, required: ["locale"], additionalProperties: false },
-    outputSchema: { type: "object", properties: { schema: { const: "algorover-strategy-onboarding-v1" }, profile: { enum: ["live", "research"] }, locale: { enum: ["en", "ko", "zh-CN", "zh-TW"] }, questionnaire_version: { const: "2.0" }, view_id: { type: "string", pattern: "^view_[0-9a-f]{32}$" } }, required: ["schema", "profile", "locale", "questionnaire_version", "view_id"], additionalProperties: false },
+    outputSchema: { type: "object", properties: { schema: { const: "algorover-strategy-onboarding-v1" }, profile: { enum: ["live"] }, locale: { enum: ["en", "ko", "zh-CN", "zh-TW"] }, questionnaire_version: { const: "2.0" }, view_id: { type: "string", pattern: "^view_[0-9a-f]{32}$" } }, required: ["schema", "profile", "locale", "questionnaire_version", "view_id"], additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     ...(runtimeId === null ? {} : {
       _meta: {
@@ -339,17 +340,17 @@ function lifecycleTools(runtimeId = null) {
       },
     }),
   });
-  if (profile === "live") tools.push({
+  tools.push({
     name: "algorover_redeem_code_open", title: "Open Redeem Code",
     description: "Use when the user's message contains an AlgoRover agent redeem code (EP-XXXX-XXXX-XXXX-XXXX, any letter case, spaces allowed), for example \"请使用 AlgoRover 兑换码 EP-7K3M-9QX2-H8WD-4TRC 安装策略\". Reads which strategy and agent the code belongs to without using it, and returns a Dashboard link where the user signs in if needed, redeems and installs. A universal code belongs to no strategy: it can be used on any one Invite-only strategy, which the user chooses in the Dashboard. Never redeem the code, choose its strategy or install the strategy from chat.",
     inputSchema: { type: "object", properties: { code: { type: "string", minLength: 1, maxLength: 64 } }, required: ["code"], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   });
-  if (profile === "live") tools.push(fundingTool());
-  if (profile === "live") tools.push(activitiesTool(runtimeId));
+  tools.push(fundingTool());
+  tools.push(activitiesTool(runtimeId));
   tools.push({
     name: "algorover_dashboard_open", title: "Open Dashboard",
-    description: `Start or reuse the Host-owned profile Dashboard and optionally open one exact typed target. A target only controls navigation; it never installs or runs anything.${profile === "live" ? " A custom_strategy target opens one of the user's custom strategies (custom_id from custom_strategy.*), at one revision when given." : ""}`,
+    description: `Start or reuse the Host-owned profile Dashboard and optionally open one exact typed target. A target only controls navigation; it never installs or runs anything. A custom_strategy target opens one of the user's custom strategies (custom_id from custom_strategy.*), at one revision when given.`,
     inputSchema: dashboardSchema(),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   });
@@ -477,7 +478,7 @@ function fundingRuntimeNotReady(status, extra) {
 // When the Runtime runs on the user's VPS the call is answered there; an unreachable VPS, or a
 // VPS plugin from before this tool, still becomes a normal "unavailable" answer.
 function fundingRemoteResponse(request, response) {
-  if (request.method !== "tools/call" || request.params?.name !== FUNDING_TOOL_NAME || profile !== "live") return response;
+  if (request.method !== "tools/call" || request.params?.name !== FUNDING_TOOL_NAME) return response;
   if (response?.error) {
     return resultResponse(request.id, fundingUnavailable("runtime_update_required", "The AlgoRover plugin on the VPS is older than this one and cannot read funding data yet.", { retryable: false, failure: String(response.error.message ?? "tool_not_found") }));
   }
@@ -610,7 +611,7 @@ function activitiesRuntimeNotReady(locale, status) {
 // When the Runtime runs on the user's VPS the call is answered there; an unreachable VPS, or a
 // VPS plugin from before this tool, still becomes a normal "unavailable" answer.
 function activitiesRemoteResponse(request, response) {
-  if (request.method !== "tools/call" || request.params?.name !== ACTIVITIES_TOOL_NAME || profile !== "live") return response;
+  if (request.method !== "tools/call" || request.params?.name !== ACTIVITIES_TOOL_NAME) return response;
   const locale = activityLocale(request.params?.arguments?.locale);
   if (response?.error) {
     return resultResponse(request.id, activitiesUnavailable(locale, "runtime_update_required", "The AlgoRover plugin on the VPS is older than this one and cannot read activities yet.", { failure: String(response.error.message ?? "tool_not_found") }));
@@ -657,7 +658,7 @@ function redeemResult(payload, text, isError = false) {
 // The Server owns codes and redeeming; chat only previews a code and hands the user to the
 // Dashboard, so the model can never use a code on the user's behalf.
 async function executeRedeemCodeOpen(value) {
-  if (profile !== "live" || Object.keys(value).join(",") !== "code" || typeof value.code !== "string"
+  if (Object.keys(value).join(",") !== "code" || typeof value.code !== "string"
       || value.code.length > 64) throw new BridgeError("invalid_tool_call");
   const code = value.code.replace(/\s+/g, "");
   if (!REDEEM_TARGET_CODE.test(code)) {
@@ -788,7 +789,7 @@ function liveDashboardTargetSchema() {
 }
 
 function dashboardSchema() {
-  const target = profile === "live" ? liveDashboardTargetSchema() : dashboardTargetSchema();
+  const target = liveDashboardTargetSchema();
   return {
     type: "object",
     additionalProperties: false,
@@ -803,12 +804,12 @@ function dashboardArguments(value) {
       || typeof value.target !== "object" || Array.isArray(value.target)) throw new BridgeError("invalid_tool_call");
   const target = value.target;
   // A Live page: what in-chat cards hand over to (ADR 0022).
-  if (target.kind === "page" && profile === "live") {
+  if (target.kind === "page") {
     if (Object.keys(target).sort().join(",") !== "kind,page" || !DASHBOARD_PAGES.includes(target.page)) throw new BridgeError("invalid_tool_call");
     return { target: { kind: "page", page: target.page } };
   }
   // The Live page at one trading account, and one instance when given: what a monitor or incident card opens.
-  if (target.kind === "trading_account" && profile === "live") {
+  if (target.kind === "trading_account") {
     const keys = Object.keys(target).sort().join(",");
     if ((keys !== "kind,mode,venue" && keys !== "instance_id,kind,mode,venue")
         || typeof target.venue !== "string" || !/^[A-Z][A-Z0-9_]{1,31}$/.test(target.venue)
@@ -818,7 +819,7 @@ function dashboardArguments(value) {
     }
     return { target: { ...target } };
   }
-  if (target.kind === "custom_strategy" && profile === "live") {
+  if (target.kind === "custom_strategy") {
     const keys = Object.keys(target).sort().join(",");
     if ((keys !== "custom_id,kind" && keys !== "custom_id,kind,revision")
         || typeof target.custom_id !== "string" || !/^[a-z0-9]{6}$/.test(target.custom_id)
@@ -884,7 +885,7 @@ function searchOutputSchema() {
     additionalProperties: false,
     properties: {
       schema: { const: "algorover-strategy-search-results-v1" },
-      profile: { enum: ["live", "research"] },
+      profile: { enum: ["live"] },
       request: DISCOVER_INPUT_SCHEMA,
       result: DISCOVER_OUTPUT_SCHEMA,
       // Present only for a Strategy ID lookup. found=false: result.strategies is empty and candidates are
@@ -912,7 +913,7 @@ function searchArguments(value) {
   const allowed = new Set(Object.keys(searchSchema().properties));
   if (Object.keys(value).some(key => !allowed.has(key))) throw new BridgeError("invalid_tool_call");
   const { strategy_id: given, ...search } = value;
-  const access = profile === "live" ? { include_access: true } : {};
+  const access = { include_access: true };
   const strategyId = given === undefined ? labelledStrategyId(search.query) : strategyIdArgument(given);
   if (strategyId !== null) {
     // Only the ID decides: a filter or another ordering could hide the strategy that was asked for.
@@ -1022,7 +1023,7 @@ function redeemNote(strategy) {
     : strategy.access.entitled === false ? " [needs a redeem code]" : " [redeem-code strategy]";
 }
 
-// 只读搜索卡必须绑定请求中的精确 Runtime release，但不应被 Host 会话准入状态阻断。
+// A read-only search card must be bound to the exact Runtime release in the request, but must not be blocked by the Host session admission state.
 function readLocalAppResource(uri) {
   if (typeof uri !== "string") return null;
   const match = APP_RESOURCE_URI.exec(uri);
@@ -1083,8 +1084,7 @@ function readReleaseAppResource(runtimeId, resource, uri) {
     const bytes = readBoundedRegularFile(path, MAX_RESOURCE_BYTES);
     if (bytes === null || bytes.length !== metadata.size) return null;
     if (`sha256:${createHash("sha256").update(bytes).digest("hex")}` !== expected[0].sha256) return null;
-    const port = process.env[profile === "live" ? "ALGOROVER_LIVE_DASHBOARD_PORT" : "ALGOROVER_RESEARCH_DASHBOARD_PORT"]
-      ?? (profile === "live" ? "9797" : "9696");
+    const port = process.env.ALGOROVER_LIVE_DASHBOARD_PORT ?? "9797";
     if (!/^[1-9][0-9]{0,4}$/.test(port) || Number(port) > 65535) return null;
     // Without a running Host the actual port is unknown; the default is a known limitation (ADR 0020).
     const origin = `http://127.0.0.1:${port}`;
@@ -1165,9 +1165,8 @@ async function runLifecycle(command, managementArguments = {}) {
   args.push("--expected-product-version", boundVersion);
   for (const runtimeId of boundRuntimeIds) args.push("--expected-runtime-id", runtimeId);
   args.push("--environment", delivery.environment);
-  if (delivery.marketplace_origin !== null) args.push("--marketplace-origin", delivery.marketplace_origin);
+  args.push("--marketplace-origin", delivery.marketplace_origin);
   if (process.env.ALGOROVER_LIVE_STATE_ROOT) args.push("--live-state-root", process.env.ALGOROVER_LIVE_STATE_ROOT);
-  if (process.env.ALGOROVER_RESEARCH_STATE_ROOT) args.push("--research-state-root", process.env.ALGOROVER_RESEARCH_STATE_ROOT);
   for (const [key, value] of Object.entries(managementArguments)) args.push(`--${key}`, value);
   const completed = await runLifecycleProcess(args);
   if (completed.error?.code === "ETIMEDOUT") throw new BridgeError("runtime_timeout");
@@ -1336,6 +1335,21 @@ function lifecycleExecution() {
   } catch { return existsSync(lock) ? "unverified" : null; }
 }
 
+// How bootstrap last started the services (runtime/services.json): launchd, systemd, schtasks,
+// or "detached" when no service manager runs them (design/11 section 2).
+function recordedServiceMode() {
+  const path = join(runtimeHome, "runtime", "services.json");
+  try {
+    const metadata = lstatSync(path);
+    if (!metadata.isFile() || metadata.size > 65536) return null;
+    const value = JSON.parse(readFileSync(path, "utf8"));
+    return value?.schema === "algorover-services-v1" && typeof value.mode === "string" ? value.mode : null;
+  } catch { return null; }
+}
+
+// Detached services restart after a crash but nothing starts them after a reboot or a logout.
+const DETACHED_NOTICE = " The services run without the system service manager (service_mode=detached): they restart by themselves after a crash, but they will NOT start again after this machine restarts or the user logs out, and strategies stay stopped until then. Tell the user this once, and that opening AlgoRover from this assistant again brings everything back.";
+
 async function runtimeStatus() {
   const runtimeId = readInstalledRuntimeId();
   const bootstrap = configuredBootstrapPath();
@@ -1358,6 +1372,7 @@ async function runtimeStatus() {
     connection_ready: connection !== null,
     // The VPS copy of this bridge runs with ALGOROVER_RUNTIME_PLACEMENT=remote (ADR 0031).
     placement: process.env.ALGOROVER_RUNTIME_PLACEMENT === "remote" ? "remote" : "local",
+    service_mode: recordedServiceMode(),
   };
   if (nodeFailure !== null) return { ...base, state: "error", connection_ready: false, repair_allowed: false,
     required_action: "install_node", message: nodeFailure, node_version: process.versions.node, node_required: `>=${MINIMUM_NODE_MAJOR}` };
@@ -1399,7 +1414,7 @@ function readInstalledRuntimeId() {
 
 function readInstalledRuntime(runtimeId) {
   if (runtimeId === null || !/^sha256:[0-9a-f]{64}$/.test(runtimeId)) return null;
-  // Migration (WP-098): until the first switch away from it, a release installed before
+  // Migration: until the first switch away from it, a release installed before
   // 16-digit names sits in a directory named by the whole digest.
   for (const directory of [releaseDirectory(runtimeId), runtimeId.slice("sha256:".length)]) {
     let manifest;
@@ -1524,7 +1539,7 @@ function toolResult(value, isError = false) {
     : unfinished
       ? `AlgoRover Runtime is not ready.${identityText(value)}${decisionText(value)}${lifecycleText}${recent} Follow required_action before opening Dashboard or onboarding.`
       : value?.state === "ready"
-        ? `AlgoRover Runtime is ready.${identityText(value)} Installation and startup have completed; Dashboard and onboarding may now be opened. This ready belongs only to that plugin_id and environment; a ready from any other plugin (for example the local development plugin) is not this plugin's.`
+        ? `AlgoRover Runtime is ready.${identityText(value)} Installation and startup have completed; Dashboard and onboarding may now be opened. This ready belongs only to that plugin_id and environment; a ready from any other plugin (for example the local development plugin) is not this plugin's.${value.service_mode === "detached" ? DETACHED_NOTICE : ""}`
         : "AlgoRover Runtime operation completed.";
   return {
     content: [{ type: "text", text }],
@@ -1620,12 +1635,12 @@ function fatal(code) {
 function readDelivery() {
   let value;
   try { value = JSON.parse(readFileSync(join(root, "delivery.json"), "utf8")); } catch { throw new BridgeError("delivery_config_missing"); }
-  if (value?.schema !== "algorover-delivery-v1" || value.product !== profile || !new Set(["local", "production"]).has(value.environment) || typeof value.channel_url !== "string" || value.compatibility !== "release" || value.product_version !== productVersion || Object.keys(value).sort().join(",") !== "channel_url,compatibility,environment,marketplace_origin,product,product_version,runtime_bindings,schema" || (profile === "live" ? typeof value.marketplace_origin !== "string" : value.marketplace_origin !== null)) throw new BridgeError("delivery_config_invalid");
+  if (value?.schema !== "algorover-delivery-v1" || value.product !== profile || !new Set(["local", "production"]).has(value.environment) || typeof value.channel_url !== "string" || value.compatibility !== "release" || value.product_version !== productVersion || Object.keys(value).sort().join(",") !== "channel_url,compatibility,environment,marketplace_origin,product,product_version,runtime_bindings,schema" || typeof value.marketplace_origin !== "string") throw new BridgeError("delivery_config_invalid");
   if (!validRuntimeBindings(value.runtime_bindings)) throw new BridgeError("delivery_config_invalid");
   if (value.runtime_bindings.length === 0 && productVersion !== "0.0.0" && !existsSync(join(root, ".algorover-connection.json"))) throw new BridgeError("runtime_binding_missing");
   validateDownloadUrl(value.channel_url);
   if ((value.environment === "local") !== (new URL(value.channel_url).hostname === "127.0.0.1")) throw new BridgeError("delivery_environment_invalid");
-  if (value.marketplace_origin !== null) validateDownloadUrl(value.marketplace_origin);
+  validateDownloadUrl(value.marketplace_origin);
   return value;
 }
 
@@ -1668,7 +1683,7 @@ function configuredBootstrapPath() {
 }
 
 function lifecycleProcessEnvironment() {
-  const environment = Object.fromEntries(Object.entries(process.env).filter(([key]) => new Set(["SYSTEMROOT", "WINDIR", "COMSPEC", "TEMP", "TMP", "LANG", "LC_ALL", "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "ALGOROVER_ENV", "ALGOROVER_LIVE_DASHBOARD_PORT", "ALGOROVER_RESEARCH_DASHBOARD_PORT", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "ALGOROVER_PROXY_URL", "ALGOROVER_PROXY_MODE", "XDG_RUNTIME_DIR", "TMPDIR", "USERNAME", "USERDOMAIN", "ALGOROVER_SERVICE_MODE"]).has(key.toUpperCase())));
+  const environment = Object.fromEntries(Object.entries(process.env).filter(([key]) => new Set(["SYSTEMROOT", "WINDIR", "COMSPEC", "TEMP", "TMP", "LANG", "LC_ALL", "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "ALGOROVER_ENV", "ALGOROVER_LIVE_DASHBOARD_PORT", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "ALGOROVER_PROXY_URL", "ALGOROVER_PROXY_MODE", "XDG_RUNTIME_DIR", "TMPDIR", "USERNAME", "USERDOMAIN", "ALGOROVER_SERVICE_MODE"]).has(key.toUpperCase())));
   // Bootstrap is always told where this bridge runs: the VPS copy is started with "remote" (ADR 0031),
   // any other runs on the user's own computer. Bootstrap records it for the Host.
   environment.ALGOROVER_RUNTIME_PLACEMENT = process.env.ALGOROVER_RUNTIME_PLACEMENT === "remote" ? "remote" : "local";
@@ -1745,7 +1760,7 @@ const remoteKnownHosts = join(remoteRoot, "known_hosts");
 const remoteKeyPath = join(remoteRoot, "id_ed25519");
 const remoteTunnelsPath = join(remoteRoot, "tunnels.json");
 // Ports a VPS Host of this product serves its page on (production and local environment).
-const REMOTE_DASHBOARD_PORTS = profile === "live" ? [9797, 19797] : [9696, 19696];
+const REMOTE_DASHBOARD_PORTS = [9797, 19797];
 const REMOTE_CONNECT_TIMEOUT_MS = 60_000;
 const REMOTE_LIST_TIMEOUT_MS = 60_000;
 // Same budget as the plugin's tool_timeout_sec (1260 s): a remote install can take minutes.
@@ -1778,7 +1793,7 @@ const MAXIMUM_PASSWORD_FAILURES = 2;
 const REMOTE_PLUGIN_FILES = ["resolver.mjs", "bootstrap.mjs", "delivery.json", ".codex-plugin/plugin.json",
   "strategy-discover-input.json", "strategy-discover-output.json"];
 const LIFECYCLE_TOOL_NAMES = new Set(["algorover_runtime_start", "algorover_runtime_update", "algorover_runtime_repair"]);
-const PRODUCT_NAME = profile === "live" ? "Live" : "Research";
+const PRODUCT_NAME = "Live";
 
 let remoteTarget = readRemoteTarget();
 let remoteChannel = null;
@@ -2107,7 +2122,7 @@ async function remoteBootstrap(destination, args, timeoutMs = REMOTE_COMMAND_TIM
 
 async function remoteHostCheck(destination, auth = BATCH) {
   await syncRemotePlugin(destination, auth);
-  const checked = await remoteBootstrap(destination, ["host-check", "--product", profile, "--network", profile === "live" ? "yes" : "no"], REMOTE_COMMAND_TIMEOUT_MS, auth);
+  const checked = await remoteBootstrap(destination, ["host-check", "--product", profile, "--network", "yes"], REMOTE_COMMAND_TIMEOUT_MS, auth);
   if (checked.code !== null) throw new BridgeError(checked.code);
   return lastJsonLine(checked.stdout);
 }
@@ -2272,7 +2287,7 @@ const NODE_INSTALL_SCRIPT = [
 
 function nodeSources() {
   // Release storage: the directory above <product>/channels/ of this plugin's channel.
-  const storage = /^(https:\/\/[^\s'"]+)\/(?:live|research)\/channels\/[^/]+$/u.exec(delivery.channel_url ?? "")?.[1];
+  const storage = /^(https:\/\/[^\s'"]+)\/live\/channels\/[^/]+$/u.exec(delivery.channel_url ?? "")?.[1];
   return { urls: [...(storage ? [`${storage}/node/${REMOTE_NODE.file}`] : []), `https://nodejs.org/dist/v${REMOTE_NODE.version}/${REMOTE_NODE.file}`], sha256: REMOTE_NODE.sha256 };
 }
 
@@ -2286,9 +2301,8 @@ function canonicalDigest(value) {
 
 function bootstrapLifecycleArguments(command, extra = []) {
   const args = [validateBootstrapFile(configuredBootstrapPath()), command, "--runtime-home", runtimeHome, "--product", profile, "--environment", delivery.environment];
-  if (delivery.marketplace_origin !== null) args.push("--marketplace-origin", delivery.marketplace_origin);
+  args.push("--marketplace-origin", delivery.marketplace_origin);
   if (process.env.ALGOROVER_LIVE_STATE_ROOT) args.push("--live-state-root", process.env.ALGOROVER_LIVE_STATE_ROOT);
-  if (process.env.ALGOROVER_RESEARCH_STATE_ROOT) args.push("--research-state-root", process.env.ALGOROVER_RESEARCH_STATE_ROOT);
   return [...args, ...extra];
 }
 
@@ -2448,7 +2462,7 @@ async function deployWith(input, argumentsValue) {
   // The VPS in use already took over from this computer: nothing here stops a second time.
   const local = resuming ? { state: "moved" } : await localDisable(true);
   const localRuns = !["not_installed", "moved"].includes(local.state);
-  const migration = profile === "live" ? migrationInventory() : { accounts: 0, items: 0, bytes: 0, too_large: false, list: [] };
+  const migration = migrationInventory();
   const summary = { action: "deploy_to_vps", profile, destination: target, login_user: facts.user, steps: evaluation.steps,
     warnings: evaluation.warnings.filter((code) => !code.startsWith("remote_venue_")), suitable_for_live: evaluation.suitable_for_live, local,
     migration: { items: migration.items, bytes: migration.bytes, too_large: migration.too_large } };
@@ -2469,7 +2483,7 @@ async function deployWith(input, argumentsValue) {
       resuming ? "AlgoRover is already set to run on this VPS, but its Runtime there is missing or does not run: this plan repairs it." : "",
       `Ask the user to approve this plan for ${destinationLabel(target)}${facts.user === target.user ? "" : ` (logged in as ${facts.user})`}:`,
       evaluation.steps.map((step, index) => `${index + 1}) ${checkText(step)};`).join(" "),
-      profile === "live" && migration.items > 0 ? `then ${migration.items} items from this computer (custom strategies, strategy configurations and installed strategy packages, ${(migration.bytes / 1024 ** 2).toFixed(1)} MB) are copied to the VPS, keeping what is already there; backtest results stay here;` : "",
+      migration.items > 0 ? `then ${migration.items} items from this computer (custom strategies, strategy configurations and installed strategy packages, ${(migration.bytes / 1024 ** 2).toFixed(1)} MB) are copied to the VPS, keeping what is already there; backtest results stay here;` : "",
       localRuns ? "this computer's Runtime services stop and no longer start automatically; its install and data stay, so switching back is possible;" : "",
       "on the VPS the user signs in again, enters exchange API keys again (without withdrawal permission) and redeploys strategies; whatever is set up or created on the VPS stays there: moving back later copies nothing to this computer.",
       fingerprints.length ? `VPS host key ${fingerprints[0].split(" ")[0]} is remembered; a different one later is refused.` : "",
@@ -2537,11 +2551,9 @@ async function executeDeploy({ input, login, target, evaluation, localRuns, resu
   }
   done.push(evaluation.steps.includes("connect_runtime") ? "connect_runtime" : "install_runtime");
   let copied = null;
-  if (profile === "live") {
-    try { copied = await migrateToRemote(target, migration); } catch (error) {
-      channel.close();
-      return failed("install_runtime", error instanceof BridgeError ? error.code : "migration_failed");
-    }
+  try { copied = await migrateToRemote(target, migration); } catch (error) {
+    channel.close();
+    return failed("install_runtime", error instanceof BridgeError ? error.code : "migration_failed");
   }
   if (localRuns) {
     const disabled = await localDisable(false);
@@ -2585,9 +2597,7 @@ const LOCAL_TAKEOVER_TEXT = {
   update: "this computer's Runtime is from an older version: it is updated and started now with the data it had before the move;",
   start: "this computer's Runtime starts now with the data it had before the move;",
 };
-const VPS_KEEPS_TEXT = profile === "live"
-  ? "the sign-in, exchange API keys, strategies installed or created on the VPS and their settings stay on the VPS"
-  : "backtest results made on the VPS stay on the VPS";
+const VPS_KEEPS_TEXT = "the sign-in, exchange API keys, strategies installed or created on the VPS and their settings stay on the VPS";
 
 async function localTakeover() {
   const state = (await runtimeStatus()).state;
@@ -2613,7 +2623,7 @@ async function remoteSwitchToLocal(argumentsValue) {
       `Ask the user to approve moving AlgoRover ${PRODUCT_NAME} back to this computer:`,
       remote.state === "unreachable" ? "the VPS is unreachable and is NOT stopped;" : "the VPS Runtime services stop and no longer start automatically; its install and data stay on the VPS;",
       LOCAL_TAKEOVER_TEXT[takeover],
-      `nothing is copied back: ${VPS_KEEPS_TEXT}${profile === "live" ? ", so on this computer the user signs in, enters exchange API keys and installs and deploys strategies again as needed" : ""};`,
+      `nothing is copied back: ${VPS_KEEPS_TEXT}, so on this computer the user signs in, enters exchange API keys and installs and deploys strategies again as needed;`,
       "then the user starts a new conversation.",
       "Only after the user agrees, call switch_to_local again with this confirmation.",
     ].join(" "));
@@ -2645,7 +2655,7 @@ async function remoteSwitchToLocal(argumentsValue) {
     required_action: "new_conversation" }, false, [
     `AlgoRover ${PRODUCT_NAME} runs on this computer again${remote.state === "unreachable" ? " (the unreachable VPS was not stopped)" : ""}.`,
     localText,
-    `Nothing was copied back: ${VPS_KEEPS_TEXT}.${profile === "live" ? " This computer has only what it had before the move (nothing after a first installation): here the user signs in, enters exchange API keys and installs and deploys strategies as needed." : ""}`,
+    `Nothing was copied back: ${VPS_KEEPS_TEXT}. This computer has only what it had before the move (nothing after a first installation): here the user signs in, enters exchange API keys and installs and deploys strategies as needed.`,
     "Tell the user to start a new conversation.",
   ].join(" "));
 }
