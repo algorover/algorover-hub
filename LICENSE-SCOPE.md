@@ -17,7 +17,8 @@ this repository:
 - `plugins/*/algorover/.claude-plugin/plugin.json`
 - `plugins/*/algorover/.cursor-plugin/plugin.json`
 - `plugins/*/algorover/.codebuddy-plugin/plugin.json`
-- `plugins/*/algorover/.mcp.json` and `plugins/*/algorover/mcp.json`
+- `plugins/*/algorover/.antigravity-plugin/plugin.json`
+- `plugins/*/algorover/.mcp.json`, `plugins/*/algorover/mcp.json` and `plugins/*/algorover/mcp_config.json`
 - `plugins/*/algorover/delivery.json`
 - `plugins/*/algorover/strategy-discover-input.json`
 - `plugins/*/algorover/strategy-discover-output.json`

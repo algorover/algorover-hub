@@ -38,8 +38,10 @@ install on this computer instead; the VPS can still be deployed later.
    `algorover_dashboard_open` once and present its URL as a link ([Dashboard links](../SKILL.md#dashboard-links)). Then call
    `algorover_onboarding_open` once with the current locale. On success, hand control to
    that interactive card and end the turn. A brief instruction to continue in the card is
-   enough; do not repeat questionnaire choices in chat or call another question/selection
-   tool. Keep all seven choices, review and recommendation inside that one App.
+   enough: add that an assistant which asks whether the card may call AlgoRover should be
+   answered with "always allow", and that the card has a button to answer in the chat instead
+   if it cannot load. Do not repeat questionnaire choices in chat or call another
+   question/selection tool. Keep all seven choices, review and recommendation inside that one App.
    AlgoRover keeps the questionnaire and its recommendation, and the card passes you their
    state. When the user later refers to a recommendation by position or role ("the first
    one", "the safer one"), use exactly the strategy versions that card context names, in the
@@ -49,7 +51,8 @@ install on this computer instead; the VPS can still be deployed later.
    the card did not appear based on that absence and never automatically start text onboarding
    alongside a successful App request. Do not restart installation to recover presentation.
 3. Switch to text onboarding only when the host explicitly reports App rendering unsupported
-   or failed, or the user reports the card unusable or explicitly requests text onboarding.
+   or failed, or the user reports the card unusable or explicitly requests text onboarding
+   (the card's own "answer in the chat instead" button sends exactly such a message).
    A Runtime/tool execution error follows step 1 recovery, not the questionnaire fallback.
    Then follow [Text questionnaire](text-onboarding.md).
 

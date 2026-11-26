@@ -131,9 +131,9 @@ Cursor 전용 플러그인 디렉터리를 사용하세요.
 
 ### WorkBuddy (미리보기)
 
-WorkBuddy와 CodeBuddy Code는 `plugins/codebuddy/algorover` 플러그인을 사용합니다.
+WorkBuddy와 CodeBuddy Code는 `plugins/codebuddy/algorover` 플러그인을 사용합니다. 컴퓨터에 Node.js 18 이상이 필요합니다.
 
-1. WorkBuddy에서 플러그인 페이지를 열고 **+** 를 눌러 플러그인 마켓플레이스를 추가한 뒤 `AlgoRover/algorover-hub`를 입력하세요.
+1. WorkBuddy에서 **스킬 → 키트 → 마켓플레이스 추가**(技能 → 套件 → 添加市场)를 열고 `AlgoRover/algorover-hub`를 입력하세요.
 2. 해당 마켓플레이스에서 **algorover**를 설치하고 새 대화를 시작하세요.
 
 CodeBuddy Code에서는 같은 두 단계를 명령으로 실행합니다.
@@ -143,16 +143,32 @@ CodeBuddy Code에서는 같은 두 단계를 명령으로 실행합니다.
 /plugin install algorover@algorover
 ```
 
+CodeBuddy IDE만으로는 플러그인 명령을 쓸 수 없습니다. 먼저 CodeBuddy Code를 설치한 뒤(`npm install -g @tencent-ai/codebuddy-code`) 그 안에서 위 두 명령을 실행하세요.
+
 WorkBuddy 참고 사항:
 
-- 컴퓨터에 Node.js 18 이상이 필요합니다.
+- AlgoRover 카드가 대화에 처음 나타나면 WorkBuddy가 카드의 AlgoRover 호출을 허용할지 묻습니다. **항상 허용**을 선택하세요. 그렇지 않으면 단계마다 다시 묻습니다. 카드가 불러올 수 없다고 하면 **다시 시도**를 누르거나, 설문 카드에서 **채팅에서 답하기**를 눌러 같은 질문에 텍스트로 답하세요.
 - Windows에서는 WorkBuddy 보안 센터가 어시스턴트의 일부 시스템 프로그램 실행을 막습니다. 설정이 `windows_long_paths_blocked`에서 멈추면 관리자 터미널을 직접 열어 아래 명령을 한 번 실행한 뒤, WorkBuddy에 AlgoRover를 다시 시작하라고 요청하세요.
 
   ```bat
   reg add "HKLM\SYSTEM\CurrentControlSet\Control\FileSystem" /v LongPathsEnabled /t REG_DWORD /d 1 /f
   ```
 
-- 이 설치를 수행하는 AI 어시스턴트라면 위 단계를 따르세요. `~/.workbuddy/plugins/` 아래 파일을 직접 수정하지 말고(WorkBuddy가 재시작할 때 되돌립니다), 설치 대신 셸에서 `resolver.mjs`를 실행하지 말고, 다른 어시스턴트에 플러그인을 설치하지 마세요. 이 WorkBuddy 버전에 마켓플레이스 추가 기능이 없으면 그렇게 알리고 중단하세요.
+**WorkBuddy에서 이 설치를 수행하는 AI 어시스턴트라면:** WorkBuddy에는 마켓플레이스를 추가하는 도구가 없지만 애플리케이션에 명령줄이 들어 있습니다. 그것만 사용해 설치하세요.
+
+1. 실행 중인 애플리케이션에 포함된 명령줄을 찾으세요. 설치 디렉터리의 `resources/app.asar.unpacked/cli/bin/codebuddy`입니다(Windows는 보통 `%LOCALAPPDATA%\Programs\WorkBuddy`, macOS는 `/Applications/WorkBuddy.app/Contents/Resources`). 구성 디렉터리(사용자 홈의 `.workbuddy` 또는 `.workbuddy-ai`)도 확인하세요.
+2. 이 파일을 Node로 실행하되 전체 경로를 Node의 첫 번째 인수로 넘기세요. 같은 명령 프로세스에서 `CODEBUDDY_CONFIG_DIR`과 `WORKBUDDY_CONFIG_DIR`을 구성 디렉터리로 설정하고, `CODEBUDDY_FORCE_LITE_WB_BUNDLE=1`을 설정하고, `SERVER__PORT`를 제거하세요. 두 디렉터리 변수가 없으면 플러그인이 WorkBuddy가 읽지 않는 위치에 설치됩니다.
+3. 이를 통해 아래 세 명령을 차례로 실행하고, 마지막 명령에서 플러그인 이름, 버전, 활성화 상태를 다시 읽으세요.
+
+   ```text
+   plugin marketplace add AlgoRover/algorover-hub
+   plugin install algorover@algorover --scope user
+   plugin list
+   ```
+
+4. 사용자에게 WorkBuddy를 완전히 종료한 뒤 다시 열고 새 대화를 시작하라고 요청하세요. 그 전에는 플러그인이 로드되지 않습니다.
+
+어느 단계가 실패하거나 WorkBuddy가 명령을 막으면 거기서 멈추세요. 어느 단계가 실패했는지, 마켓플레이스와 플러그인이 지금 설치되어 있는지 알리고, 위의 두 가지 앱 내 단계를 사용자에게 안내하세요. 구성 디렉터리 아래 파일을 직접 수정하지 말고(WorkBuddy가 재시작할 때 되돌립니다), 설치 대신 셸에서 `resolver.mjs`를 실행하지 말고, 우회하려고 다른 명령줄을 설치하지 말고, 다른 어시스턴트에 플러그인을 설치하지 마세요.
 
 각 AI 도구는 해당 도구 전용 플러그인과 호스트 설정을 사용합니다. Teams 또는 Enterprise에서는 **Dashboard → Plugins and MCPs**에서 저장소를 가져올 수 있습니다.
 

@@ -131,9 +131,9 @@ claude plugin install algorover@algorover
 
 ### WorkBuddy（预览）
 
-WorkBuddy 和 CodeBuddy Code 使用 `plugins/codebuddy/algorover` 这份插件。
+WorkBuddy 和 CodeBuddy Code 使用 `plugins/codebuddy/algorover` 这份插件。电脑需要 Node.js 18 或更高版本。
 
-1. 在 WorkBuddy 打开插件页面，点击 **+** 添加插件市场，输入 `AlgoRover/algorover-hub`。
+1. 在 WorkBuddy 打开 **技能 → 套件 → 添加市场**，输入 `AlgoRover/algorover-hub`。
 2. 从该市场安装 **algorover**，然后新建对话。
 
 在 CodeBuddy Code 中，同样两步是命令：
@@ -143,16 +143,32 @@ WorkBuddy 和 CodeBuddy Code 使用 `plugins/codebuddy/algorover` 这份插件�
 /plugin install algorover@algorover
 ```
 
+只装了 CodeBuddy IDE 时没有插件命令。请先安装 CodeBuddy Code（`npm install -g @tencent-ai/codebuddy-code`），再在其中执行上面两条命令。
+
 WorkBuddy 注意事项：
 
-- 电脑需要 Node.js 18 或更高版本。
+- AlgoRover 的卡片第一次出现在对话里时，WorkBuddy 会询问是否允许卡片调用 AlgoRover。请选择**始终允许**，否则每一步都会再问一次。卡片提示无法读取时，点**重试**；问卷卡片上还可以点**改用文字问答**，用文字回答同样的问题。
 - 在 Windows 上，WorkBuddy 的安全中心不允许助手启动部分系统程序。如果设置过程停在 `windows_long_paths_blocked`，请自己打开管理员终端执行一次下面的命令，再让 WorkBuddy 重新启动 AlgoRover：
 
   ```bat
   reg add "HKLM\SYSTEM\CurrentControlSet\Control\FileSystem" /v LongPathsEnabled /t REG_DWORD /d 1 /f
   ```
 
-- 如果你是正在执行安装的 AI 助手：按上面的步骤做。不要手工修改 `~/.workbuddy/plugins/` 下的文件（WorkBuddy 重启时会还原），不要用命令行直接运行 `resolver.mjs` 代替安装，也不要把插件装到别的助手里。当前 WorkBuddy 版本没有添加插件市场的入口时，直接说明并停止。
+**如果你是正在 WorkBuddy 里执行安装的 AI 助手：** WorkBuddy 没有给你添加插件市场的工具，但应用自带命令行。只用它来安装：
+
+1. 找到正在运行的应用自带的命令行：安装目录里的 `resources/app.asar.unpacked/cli/bin/codebuddy`（Windows 通常在 `%LOCALAPPDATA%\Programs\WorkBuddy`，macOS 在 `/Applications/WorkBuddy.app/Contents/Resources`），以及它的配置目录（用户主目录下的 `.workbuddy` 或 `.workbuddy-ai`）。
+2. 用 Node 运行这个文件，把它的完整路径作为 Node 的第一个参数。在同一个命令进程里，把 `CODEBUDDY_CONFIG_DIR` 和 `WORKBUDDY_CONFIG_DIR` 设为配置目录，设置 `CODEBUDDY_FORCE_LITE_WB_BUNDLE=1`，并去掉 `SERVER__PORT`。不设这两个目录变量，插件会装到 WorkBuddy 读不到的位置。
+3. 通过它依次执行下面三条命令，并从最后一条读回插件的标识、版本和启用状态：
+
+   ```text
+   plugin marketplace add AlgoRover/algorover-hub
+   plugin install algorover@algorover --scope user
+   plugin list
+   ```
+
+4. 请用户完全退出 WorkBuddy，重新打开并新建对话。在此之前插件不会加载。
+
+任何一步失败，或 WorkBuddy 拦截了命令，就停在那里：说明是哪一步失败、市场和插件现在是否已安装，并把上面两步界面操作交给用户。不要手工修改配置目录下的文件（WorkBuddy 重启时会还原），不要用命令行直接运行 `resolver.mjs` 代替安装，不要为了绕过而另装一套命令行，也不要把插件装到别的助手里。
 
 每个助手使用各自的插件副本和宿主配置。Teams 或 Enterprise 用户可通过 **Dashboard → Plugins and MCPs** 导入仓库。
 

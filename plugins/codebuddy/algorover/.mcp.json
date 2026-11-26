@@ -8,7 +8,8 @@
         "live"
       ],
       "env": {
-        "ALGOROVER_ENV": "production"
+        "ALGOROVER_ENV": "production",
+        "ALGOROVER_LIST_CARD_TOOLS": "1"
       }
     }
   }

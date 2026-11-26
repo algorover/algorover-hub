@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 export const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 // "codebuddy" is the plugin format WorkBuddy and CodeBuddy Code read.
-export const assistants = ["codex", "claude", "cursor", "codebuddy"];
+export const assistants = ["codex", "claude", "cursor", "codebuddy", "antigravity"];
 
 function files(root, prefix = "") {
   // Match pathlib's component ordering used by marketplace-sync's tree_digest.
@@ -38,9 +38,11 @@ export function checkPlugins(root = repositoryRoot) {
       `plugins/${assistant}: unexpected plugin files or directories`);
     const marketplacePath = assistant === "codex"
       ? ".agents/plugins/marketplace.json" : `.${assistant}-plugin/marketplace.json`;
-    const marketplace = json(marketplacePath);
-    assert.equal(marketplace.plugins.length, release.products.length, marketplacePath);
-    if (assistant !== "codex") assert.equal(marketplace.owner.name, "AlgoRover", marketplacePath);
+    const marketplace = assistant === "antigravity" ? null : json(marketplacePath);
+    if (marketplace) {
+      assert.equal(marketplace.plugins.length, release.products.length, marketplacePath);
+      if (assistant !== "codex") assert.equal(marketplace.owner.name, "AlgoRover", marketplacePath);
+    }
     for (const product of release.products) {
       const relative = `plugins/${assistant}/${product.name}`;
       const plugin = join(root, relative);
@@ -52,9 +54,11 @@ export function checkPlugins(root = repositoryRoot) {
       assert.equal(manifest.author.name, "AlgoRover", relative);
       if (assistant === "codex") assert.equal(manifest.interface.developerName, "AlgoRover", relative);
       assert.equal(json(`${relative}/delivery.json`).product_version, product.version, relative);
-      const entry = marketplace.plugins.find((entry) => entry.name === product.name);
-      const source = assistant === "codex" ? entry?.source?.path : entry?.source;
-      assert.equal(source?.replace(/^\.\//, ""), relative, marketplacePath);
+      if (marketplace) {
+        const entry = marketplace.plugins.find((entry) => entry.name === product.name);
+        const source = assistant === "codex" ? entry?.source?.path : entry?.source;
+        assert.equal(source?.replace(/^\.\//, ""), relative, marketplacePath);
+      }
 
       const foreign = assistants.filter((name) => name !== assistant);
       for (const path of inventory) {
@@ -63,20 +67,24 @@ export function checkPlugins(root = repositoryRoot) {
           const content = readFileSync(join(plugin, path), "utf8");
           // Case-sensitive names distinguish the Cursor assistant from pagination/ZIP cursors.
           for (const name of foreign) {
-            const label = { codex: "Codex", claude: "Claude", cursor: "Cursor", codebuddy: "WorkBuddy" }[name];
+            const label = { codex: "Codex", claude: "Claude", cursor: "Cursor", codebuddy: "WorkBuddy", antigravity: "Antigravity" }[name];
             assert(!new RegExp(`\\b${label}\\b|\\.${name}-plugin|${name.toUpperCase()}_PLUGIN_ROOT|com\\.${name === "codex" ? "openai" : name}`).test(content),
               `${relative}/${path} references ${name}`);
           }
         }
       }
 
-      const mcpPath = assistant === "cursor" ? "mcp.json" : ".mcp.json";
-      assert.equal(manifest.mcpServers, `./${mcpPath}`, relative);
-      assert(!inventory.includes(assistant === "cursor" ? ".mcp.json" : "mcp.json"), relative);
+      const mcpPath = { cursor: "mcp.json", antigravity: "mcp_config.json" }[assistant] ?? ".mcp.json";
+      if (assistant !== "antigravity") assert.equal(manifest.mcpServers, `./${mcpPath}`, relative);
+      for (const path of [".mcp.json", "mcp.json", "mcp_config.json"]) {
+        if (path !== mcpPath) assert(!inventory.includes(path), relative);
+      }
       const server = json(`${relative}/${mcpPath}`).mcpServers[`algorover-${product.product}`];
       assert.equal(server.command, "node", relative);
+      const rootVariable = assistant === "antigravity" ? "PLUGIN_ROOT" : `${assistant.toUpperCase()}_PLUGIN_ROOT`;
       assert.deepEqual(server.args, [assistant === "codex" ? "./resolver.mjs"
-        : `\${${assistant.toUpperCase()}_PLUGIN_ROOT}/resolver.mjs`, product.product], relative);
+        : `\${${rootVariable}}/resolver.mjs`, product.product], relative);
+      if (assistant === "antigravity") assert(!("type" in server), relative);
       if (assistant !== "codex") {
         for (const field of ["cwd", "enabled", "env_vars", "startup_timeout_sec", "tool_timeout_sec"]) {
           assert(!(field in server), `${relative}: unsupported MCP field ${field}`);

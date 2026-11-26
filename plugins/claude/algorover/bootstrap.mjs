@@ -114,8 +114,6 @@ class LifecycleTransaction {
   }
 }
 
-// The caller holds the existing lifecycle lock only while creating or checking this
-// snapshot, never while the user considers the choice.
 function switchSelection(transaction, { product, environment, runtimeId, processes, jobs }) {
   const snapshot = { product, environment, runtime_id: runtimeId,
     processes: [...processes].sort((a, b) => a.pid - b.pid),
@@ -219,11 +217,6 @@ $me=[System.Security.Principal.WindowsIdentity]::GetCurrent().Name;
   });
 }
 
-/**
- * Process ids of the restart loops a detached start left for one launcher and service: on
- * POSIX ``/bin/sh <launcher> keep <kind>``, on Windows the ``wscript.exe`` that runs the
- * launcher. Identified by the command line at this moment, like every other process here.
- */
 function launcherKeepers({ launcher, kind, platform = process.platform, inventory = processInventory }) {
   if (platform === "win32") {
     const wscript = join(process.env.SYSTEMROOT ?? "C:\\Windows", "System32", "wscript.exe");
@@ -243,10 +236,6 @@ function runtimeExecutablesInUse(executables) {
     entry.command.startsWith(executable + " ") || entry.command.startsWith('"' + executable + '" '))));
 }
 
-/**
- * Processes of one Runtime interpreter with the given roles, identified by their command
- * line at this moment -- never by a saved process id (design/11 section 1.3).
- */
 function runtimeProcessesByRole({ python, roles, birthOf, inventory = processInventory }) {
   const executable = resolve(python);
   return inventory({ executables: [executable] }).flatMap((entry) => {
@@ -265,7 +254,6 @@ function recoveryEnvironment(pid) {
     [name, new RegExp(`(?:^| )${name}=(.*?)(?= [A-Za-z_][A-Za-z0-9_]*=|$)`, "su").exec(result.stdout.trim())?.[1]]));
 }
 
-/** Signal scope of an explicit recovery: the verified service PID and its direct child engines; lost contact does not prove an account has no work. */
 function managedTradingProcesses({ pid, runtimes, stateRoot, environment, birthOf,
   inventory = processInventory, environmentOf = recoveryEnvironment }) {
   const entries = inventory({ executables: runtimes.map(runtime => runtime.python) });
@@ -370,19 +358,12 @@ function launcherPath(home, platform = process.platform) {
   return join(home, "bin", platform === "win32" ? "algorover-launch.vbs" : "algorover-launch");
 }
 
-/**
- * Where this Runtime runs. The plugin's bridge always says it (the VPS copy "remote", the one on
- * the user's computer "local"). A caller that says nothing (a command typed on the machine, the
- * Host starting the trading service) keeps what `runtime/services.json` recorded, so it can
- * neither turn a VPS Runtime into a local one nor the other way round.
- */
 function resolvedPlacement(source, recorded) {
   const stated = Object.entries(source).filter(([key]) => key.toUpperCase() === PLACEMENT).map(([, value]) => value);
   const chosen = stated.find((value) => PLACEMENTS.includes(value)) ?? recorded;
   return chosen === "remote" ? "remote" : "local";
 }
 
-/** The session environment a launcher pins (proxy, locale, socket directory roots and remote placement). */
 function capturedEnvironment(source = process.env, placement = undefined) {
   if (placement !== undefined) {
     source = { ...Object.fromEntries(Object.entries(source).filter(([key]) => key.toUpperCase() !== PLACEMENT)), [PLACEMENT]: placement };
@@ -423,16 +404,11 @@ const shellQuote = (value) => `'${String(value).replaceAll("'", "'\\''")}'`;
 const vbsString = (value) => `"${String(value).replaceAll('"', '""')}"`;
 const windowsArgument = (value) => /[\s"]/u.test(value) ? `"${String(value).replaceAll('"', '\\"')}"` : String(value);
 
-/**
- * spec: { runtimeId, python, host: [arguments after python], tradingd: { stateRoot, environment },
- *         environment: captured variables }
- */
 function renderLauncher(spec, platform = process.platform) {
   const base = { PYTHONDONTWRITEBYTECODE: "1", PYTHONNOUSERSITE: "1", PYTHONUTF8: "1", ...spec.environment };
   const tradingd = ["-I", "-B", "-m", "algorover.tradingd", "--environment", spec.tradingd.environment];
   const tradingdEnvironment = { ALGOROVER_HOME: spec.tradingd.stateRoot, ALGOROVER_RUNTIME_ID: spec.runtimeId };
   if (platform === "win32") {
-    // The interpreter is always quoted: CreateProcess splits an unquoted path at spaces.
     const command = (args) => vbsString([`"${spec.python}"`, ...args.map(windowsArgument)].join(" "));
     const set = (values) => Object.entries(values).map(([key, value]) => `env(${vbsString(key)}) = ${vbsString(value)}`);
     return [
@@ -506,7 +482,6 @@ function currentContent(path, encoding) {
   try { return lstatSync(path).isFile() ? readFileSync(path, encoding) : null; } catch { return null; }
 }
 
-/** Write the launcher when its content changed; returns whether it did. */
 function writeLauncher(home, spec, platform = process.platform) {
   const path = launcherPath(home, platform);
   const content = renderLauncher(spec, platform);
@@ -525,7 +500,6 @@ function sameLauncher(installed, expected, platform) {
   return installed === expected;
 }
 
-/** Launcher path recorded by a Windows task, or null when the action is not ours. */
 function launcherFromTaskXml(xmlText) {
   const text = String(xmlText).replaceAll("\u0000", "").replace(/^\uFEFF/u, "");
   const match = text.match(/<Arguments>([^<]*)<\/Arguments>/u);
@@ -550,7 +524,6 @@ function launcherFromDefinition(platform, content) {
 }
 const systemdQuote = (value) => `"${String(value).replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("%", "%%").replaceAll("$", "$$$$")}"`;
 
-/** The service definition file for one service: { path, content (string), encoding }. */
 function renderDefinition({ platform, home, name, kind, product, environment, launcher, user = null, configHome = homedir() }) {
   const description = `AlgoRover ${kind === "host" ? `${product} Host` : "trading service"} (${environment})`;
   const log = join(home, "runtime", "logs", `${kind}.log`);
@@ -608,7 +581,6 @@ function renderDefinition({ platform, home, name, kind, product, environment, la
   throw failure("platform_unsupported");
 }
 
-// Absolute paths: bootstrap runs with a minimal environment that may have no PATH.
 function systemCommand(command) {
   if (command === "launchctl") return "/bin/launchctl";
   if (command === "systemctl") return ["/usr/bin/systemctl", "/bin/systemctl"].find((path) => existsSync(path)) ?? "/usr/bin/systemctl";
@@ -621,10 +593,6 @@ function defaultRun(command, args) {
   return { status: result.error ? null : result.status, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
 }
 
-/**
- * One product's services under one service manager. ``run(command, args)`` is injected in
- * tests; the default runs the real manager and is never used by tests (D41).
- */
 class ServiceManager {
   constructor({ home, product, environment, platform = process.platform, run = defaultRun, configHome = homedir(),
     uid = typeof process.getuid === "function" ? process.getuid() : null,
@@ -653,7 +621,6 @@ class ServiceManager {
   #label(kind) { return `gui/${this.uid}/${LAUNCHD_PREFIX}${this.names[kind]}`; }
   #task(kind) { return `AlgoRover\\${this.names[kind]}`; }
   #ok(command, args) { return this.run(command, args).status === 0; }
-  /** A manager command that must succeed; its failure is what a detached start reports. */
   #must(command, args) {
     const result = this.run(command, args);
     if (result.status === 0) return true;
@@ -662,7 +629,6 @@ class ServiceManager {
     return false;
   }
 
-  /** Whether the manager has the service loaded (it may or may not run right now). */
   registered(kind) {
     if (!this.managed) return false;
     if (this.platform === "darwin") return this.#ok("launchctl", ["print", this.#label(kind)]);
@@ -670,7 +636,6 @@ class ServiceManager {
     return this.#ok("schtasks", ["/Query", "/TN", this.#task(kind)]);
   }
 
-  /** Whether the service's process currently runs according to the manager. */
   active(kind) {
     if (!this.managed) return false;
     if (this.platform === "darwin") return /\bstate = running\b/u.test(this.run("launchctl", ["print", this.#label(kind)]).stdout);
@@ -678,7 +643,6 @@ class ServiceManager {
     return /"Running"/u.test(this.run("schtasks", ["/Query", "/TN", this.#task(kind), "/FO", "CSV", "/NH"]).stdout);
   }
 
-  /** Launcher path the loaded service actually runs, or null when it cannot be read. */
   #registeredLauncher(kind) {
     if (this.platform === "win32") {
       const result = this.run("schtasks", ["/Query", "/TN", this.#task(kind), "/XML"]);
@@ -691,7 +655,6 @@ class ServiceManager {
     return launcherFromDefinition(this.platform, content);
   }
 
-  /** Recovery after losing contact accepts only a macOS service of the current user and environment whose launcher belongs to this Runtime home. */
   recoveryPid(kind) {
     if (!this.managed || this.platform !== "darwin") throw failure("runtime_process_identity_unverified");
     const result = this.run("launchctl", ["print", this.#label(kind)]);
@@ -704,12 +667,6 @@ class ServiceManager {
     return pid;
   }
 
-  /**
-   * Write the definition and load it when it is new or changed. A loaded trading
-   * service is not reloaded for other edits: unloading it would drain every engine.
-   * A different launcher path is another installation, so the loaded service is
-   * stopped, unregistered and replaced. Returns false when the manager is unavailable.
-   */
   register(kind, { reloadLoaded = kind !== "tradingd" } = {}) {
     const definition = this.#definition(kind);
     const bytes = definition.encoding === "utf16le"
@@ -737,18 +694,12 @@ class ServiceManager {
     return this.#must("schtasks", ["/Create", "/TN", this.#task(kind), "/XML", definition.path, "/F"]);
   }
 
-  /** Start through the manager (a no-op when it already runs). */
   start(kind) {
     if (this.platform === "darwin") return this.#must("launchctl", ["kickstart", this.#label(kind)]);
     if (this.platform === "linux") return this.#must("systemctl", ["--user", "start", `${this.names[kind]}.service`]);
     return this.#must("schtasks", ["/Run", "/TN", this.#task(kind)]);
   }
 
-  /**
-   * End the detached restart loop of ``kind`` (found by its command line at this moment), so a
-   * process that is then stopped by force is not started again. The service process itself
-   * keeps running. Nothing to do unless the services were last started detached.
-   */
   stopKeeper(kind) {
     if (readServicesRecord(this.home)?.mode !== "detached") return;
     for (const pid of this.keepers({ launcher: this.launcher, kind, platform: this.platform })) {
@@ -756,10 +707,6 @@ class ServiceManager {
     }
   }
 
-  /**
-   * Stop through the manager without it restarting the process. Only for a process that
-   * did not stop through its own protocol (Host ``/host/stop``, trading service drain).
-   */
   stop(kind) {
     this.stopKeeper(kind);
     if (!this.managed) return;
@@ -768,7 +715,6 @@ class ServiceManager {
     else this.run("schtasks", ["/End", "/TN", this.#task(kind)]);
   }
 
-  /** Remove the definition. The caller has already stopped the service through its own protocol. */
   unregister(kind) {
     this.stopKeeper(kind);
     if (!this.managed) return;
@@ -780,11 +726,6 @@ class ServiceManager {
     if (this.platform === "linux") this.run("systemctl", ["--user", "daemon-reload"]);
   }
 
-  /**
-   * Make sure ``kind`` is registered and started. Falls back to starting the launcher
-   * detached when the manager is unavailable: the launcher reruns the service after a failed
-   * exit, but nothing starts it after a reboot or a logout. ``fallback`` says why.
-   */
   ensureRunning(kind) {
     if (!(this.platform in MANAGED_MODES)) throw failure("platform_unsupported");
     this.#failed = null;
@@ -814,7 +755,6 @@ function defaultSpawnDetached({ platform, launcher, kind, log }) {
   } finally { closeSync(output); }
 }
 
-/** ``runtime/services.json``: how and where the services run and the commands the Host may run (D43). */
 function writeServicesRecord(home, value) {
   atomicWrite(join(home, "runtime", "services.json"), `${JSON.stringify({ schema: SERVICES_SCHEMA, ...value }, null, 2)}\n`, 0o600);
 }
@@ -843,7 +783,7 @@ export const RUNTIME_PROBE_TIMEOUT_MS = 300_000;
 // removed from the start path); the budget still covers a slow machine's Python imports.
 export const HOST_START_TIMEOUT_MS = 90_000;
 const DEFAULT_HOST_PORT = 0;
-const BOOTSTRAP_PRODUCT_VERSION = "0.0.20";
+const BOOTSTRAP_PRODUCT_VERSION = "0.0.21";
 const PRODUCTION_MARKETPLACE_ORIGIN = "https://api.algorover.ai";
 const LOCAL_MARKETPLACE_ORIGIN = "http://127.0.0.1:18080";
 // Finder/Explorer may materialize these files while a Runtime state directory
@@ -968,14 +908,10 @@ function windowsLongPathsElevationScript(reg) {
 // The command a user runs once in an administrator terminal when this process may not start reg.exe.
 const WINDOWS_LONG_PATHS_MANUAL_COMMAND = `reg add "${WINDOWS_LONG_PATHS_KEY}" /v LongPathsEnabled /t REG_DWORD /d 1 /f`;
 
-// Security software, or the sandbox of the assistant that started this process, can refuse to
-// start a system program: spawnSync then reports an error or no exit status at all.
 function windowsProgramUnavailable(result) {
   return result?.error != null || result?.status == null;
 }
 
-// Second way to read the setting, used only when reg.exe could not be started.
-// true or false as read; null when PowerShell could not be started or gave no answer.
 function windowsLongPathsByPowerShell(run, options) {
   const powershell = windowsSystemExecutable("WindowsPowerShell", "v1.0", "powershell.exe");
   const script = "$v=(Get-ItemProperty -LiteralPath 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\FileSystem' -ErrorAction Stop).LongPathsEnabled; if ($null -eq $v) { '0' } else { [string][int]$v }";
@@ -989,7 +925,6 @@ export function ensureWindowsLongPaths({ platform = process.platform, run = spaw
   if (platform !== "win32") return;
   const reg = windowsSystemExecutable("reg.exe");
   const options = { encoding: "utf8", timeout: 180_000, windowsHide: true };
-  // true or false as read; null when neither reg.exe nor PowerShell could read the setting.
   const read = () => {
     const result = run(reg, ["query", WINDOWS_LONG_PATHS_KEY, "/v", "LongPathsEnabled"], options);
     if (!windowsProgramUnavailable(result)) return result.status === 0 && windowsLongPathsEnabled(result.stdout);
@@ -1098,9 +1033,6 @@ function currentTarget() {
   return { os, arch: architecture, osVersion: hostRelease(), glibc };
 }
 
-// Releases up to 0.0.18 carry an unverified placeholder `signatures` field in RUNTIME.json.
-// They stay installed across an upgrade and a later release can keep one for a platform it
-// does not rebuild (packaging/release_carry_over.py), so the field is accepted and ignored.
 export function hasLegacySignatureField(manifest) {
   return manifest !== null && typeof manifest === "object" && Object.hasOwn(manifest, "signatures");
 }
@@ -1405,15 +1337,12 @@ async function extractZip(archivePath, destination, manifest) {
   }
 }
 
-// Storage that cannot flush (some network and virtual filesystems) still installs.
 function flushDescriptor(descriptor) {
   try { fsyncSync(descriptor); } catch (error) {
     if (!["EINVAL", "ENOTSUP", "ENOSYS"].includes(error?.code)) throw error;
   }
 }
 
-// Makes new and renamed entries of a directory durable. Windows cannot open a directory
-// this way and records renames in its own journal.
 function flushDirectory(path) {
   if (process.platform === "win32") return;
   let descriptor;
@@ -1429,9 +1358,6 @@ function safeDestination(root, relative) {
   return destination;
 }
 
-// With content false no file is read: presence, type and size only. Ordinary starts use it;
-// installation, repair, doctor, a prepared copy about to be switched in and a Host that did
-// not start hash every file.
 async function verifyTree(root, manifest, { content = true } = {}) {
   for (const entry of manifest.payload.files) {
     const path = safeDestination(root, entry.path);
@@ -1495,23 +1421,16 @@ function legacyReleaseRoot(stateRoot, runtimeId) {
   return join(stateRoot, "releases", runtimeId.slice("sha256:".length));
 }
 
-// When the new directory exists it must be verified; only an install that has no new directory yet reads the old one.
 function installedReleaseRoot(stateRoot, runtimeId) {
   const current = releaseRoot(stateRoot, runtimeId);
   const legacy = legacyReleaseRoot(stateRoot, runtimeId);
   return !existsSync(current) && existsSync(legacy) ? legacy : current;
 }
 
-/** Whether the release directory ``name`` (current or legacy form) is the one for ``runtimeId``. */
 function releaseDirectoryHolds(name, runtimeId) {
   return RELEASE_DIRECTORY.test(name) ? runtimeDirectory(runtimeId) === name : `sha256:${name}` === runtimeId;
 }
 
-/**
- * Refuse a release directory that already holds another Runtime: two IDs sharing a 16-digit
- * prefix must never replace or reuse each other's files. A directory without a readable
- * manifest is left to the caller's own verification.
- */
 function requireReleaseSlot(root, runtimeId) {
   let installed;
   try { installed = JSON.parse(readFileSync(join(root, "RUNTIME.json"), "utf8"))?.runtime_id; } catch { return; }
@@ -1616,7 +1535,6 @@ function readSmallJson(path) {
   } catch { return null; }
 }
 
-/** Whether v1 trading state that has not been handed over still records unfinished tasks. */
 export function legacyTradingStatePresent(liveStateRoot) {
   const root = join(liveStateRoot, LEGACY_JOBS);
   if (!existsSync(root)) return false;
@@ -1625,14 +1543,12 @@ export function legacyTradingStatePresent(liveStateRoot) {
     && !["succeeded", "completed", "failed", "cancelled"].includes(readSmallJson(join(root, name))?.state));
 }
 
-/** v1 trading tasks, asked from the old Runtime's own maintenance entry. */
 async function legacyTradingJobs(old, liveStateRoot, operation = "inspect", options = {}) {
   if (old === null || !old.manifest.payload.files.some((file) => file.path.endsWith(LEGACY_MAINTENANCE)) || !existsSync(join(liveStateRoot, LEGACY_JOBS)))
     return { jobs: [], pinned_runtime_ids: [] };
   return runLiveMaintenance({ python: old.python, liveStateRoot, runtimeId: old.manifest.runtime_id, operation, env: cleanHostEnvironment(), ...options });
 }
 
-/** Move v1 trading state into ``tradingd/legacy/<time>/`` after its processes are gone. */
 export function archiveLegacyTradingState(liveStateRoot, now = new Date()) {
   const stamp = now.toISOString().replaceAll(/[-:]/gu, "").replace(/\.\d+Z$/u, "Z");
   const archive = join(liveStateRoot, "tradingd", "legacy", stamp);
@@ -1701,7 +1617,6 @@ export async function garbageCollect({ stateRoot, pluginStateRoot = null, maximu
     removeGeneratedFilesystemMetadata(releases, "runtime_release_root_invalid");
     const pointer = readPointer(join(stateRoot, "current.json"));
     const releaseEntries = readdirSync(releases, { withFileTypes: true });
-    // An install candidate left by an interrupted install (installRuntime holds the same lock).
     const candidate = (name) => name.startsWith(".c-") || name.startsWith(".candidate-");
     for (const entry of releaseEntries.filter((item) => candidate(item.name))) {
       const path = join(releases, entry.name);
@@ -1958,7 +1873,6 @@ function switchResult(transaction, state) {
     choices: ["defer", "stop_and_continue"] };
 }
 
-/** The upgrade's readiness gate: release the trading hold once every engine migrated (D45). */
 export async function resumeTradingAfterUpgrade(home, control = tradingdCommand) {
   const result = await control(home, ["--resume-after-upgrade", "--wait", "300"], 330_000);
   // Also covers continuing after the commit: lifecycle is marked ready only when the trading supervisor explicitly confirms it is ready.
@@ -1967,11 +1881,6 @@ export async function resumeTradingAfterUpgrade(home, control = tradingdCommand)
   return result.result;
 }
 
-/**
- * After the commit point: start the trading service and the Host from the new Runtime,
- * pass the readiness gate and finish (design/11 section 3 steps 6-8). Failures stay on the
- * new version; the next start repeats these steps.
- */
 async function completeSwitch({ transaction, runtime, home, stateRoot, pluginStateRoot, liveStateRoot, marketplaceOrigin, environmentName, hostPort }) {
   transaction.advance("start", { cutover_started: true });
   const started = await startHost({ home, stateRoot, pluginStateRoot, liveStateRoot,
@@ -2008,10 +1917,6 @@ export function previousRuntime(stateRoot, transaction, previousId, product) {
   return { root, manifest, python: safeDestination(root, manifest.payload.python.executable) };
 }
 
-/**
- * Old Host processes by their command line (v1 Hosts also ran a worker and a Dashboard),
- * plus the Host's own process id as it reported it over the authenticated control channel.
- */
 function oldHostProcesses(old, identity) {
   const found = old === null ? [] : runtimeProcessesByRole({ python: old.python, roles: ["host", "worker", "dashboard"], birthOf: processBirth });
   const birth = identity ? processBirth(identity.pid) : null;
@@ -2198,7 +2103,7 @@ async function probeRuntime(runtimeRoot, manifest, stateRoot) {
   mkdirSync(probeRoot, { recursive: true, mode: 0o700 });
   const script = [
     runtimeInventoryPreflightScript(),
-    "from algorover_runtime_host.contracts.runtime_manifest import RuntimeManifestEnvelope",
+    "from algorover_core.contracts.runtime_manifest import RuntimeManifestEnvelope",
     "from algorover_runtime_host.release import RuntimeArtifactVerifier,RuntimePlatform",
     "from algorover_runtime_host.release.probe import RuntimeProbe",
     "after_import=runtime_inventory()",
@@ -2256,10 +2161,6 @@ function retryableDownload(error) {
   return error instanceof BootstrapError && ["download_interrupted", "download_timeout", "channel_unavailable"].includes(error.code);
 }
 
-// A failed download keeps the Node fetch cause (ENOTFOUND, ECONNRESET, UND_ERR_CONNECT_TIMEOUT,
-// certificate codes), the step it failed in and whether Windows has a system proxy on, so the
-// user can be told DNS, blocked network, TLS interception and proxy-mode problems apart. The
-// error code itself stays channel_unavailable.
 function downloadStep(url) {
   let path = "";
   try { path = new URL(url).pathname; } catch { /* the step name is only a hint */ }
@@ -2622,10 +2523,6 @@ function serviceManager(home, product, environmentName) {
   return new ServiceManager({ home, product, environment: environmentName });
 }
 
-/**
- * Rewrite the launcher for ``runtime`` and record how the Host may start and restart the
- * trading service (D40, D43). Runs on every start so moved Node or bootstrap paths heal.
- */
 export function refreshServices({ home, runtime, product, environmentName, marketplaceOrigin, liveStateRoot, hostArgs, mode, fallback = undefined }) {
   // The record is what a running Host reads; the launcher carries the same value to a Host from
   // before it read the record.
@@ -2659,11 +2556,6 @@ export function refreshServices({ home, runtime, product, environmentName, marke
   });
 }
 
-/**
- * Run ``algorover.tradingd`` with a control flag through the launcher, so it resolves the
- * same socket directory as the service (D45). Returns the printed JSON, or null when the
- * launcher does not exist yet (nothing installed the trading service).
- */
 export async function tradingdCommand(home, args, timeoutMs = 60_000) {
   const launcher = launcherPath(home);
   if (!existsSync(launcher)) return null;
@@ -2706,7 +2598,7 @@ export async function startHost({ home = null, stateRoot, pluginStateRoot, liveS
   const { manifest } = runtime;
   const product = manifestProduct(manifest);
   const runtimeHome = home ?? dirname(stateRoot);
-  const liveDashboardPort = Number(process.env.ALGOROVER_LIVE_DASHBOARD_PORT ?? 9797);
+  const liveDashboardPort = Number(process.env.ALGOROVER_LIVE_DASHBOARD_PORT ?? ENVIRONMENT_PORTS.production);
   validateEnvironmentIsolation({ environmentName, marketplaceOrigin, runtimeHome, liveStateRoot, liveDashboardPort });
   const hostArgs = hostArguments({ root: runtime.root, manifest, stateRoot, pluginStateRoot, liveStateRoot,
     marketplaceOrigin, environmentName, hostPort, liveDashboardPort });
@@ -2836,11 +2728,6 @@ export async function doctor({ stateRoot, pluginStateRoot, liveStateRoot, produc
   };
 }
 
-/**
- * design/11 section 4: refuse while trading work is unfinished, drain and unregister the
- * services, then delete the Runtime. Product state is kept; deleting it is left to the
- * user (D46).
- */
 export async function uninstallRuntime({ stateRoot, pluginStateRoot, liveStateRoot, product, environmentName = "production" }) {
   const home = dirname(stateRoot);
   if (legacyTradingStatePresent(liveStateRoot))
@@ -2887,7 +2774,6 @@ export async function uninstallRuntime({ stateRoot, pluginStateRoot, liveStateRo
   });
 }
 
-/** Interpreters of every installed release; a task or service may still run any of them. */
 function installedPythons(stateRoot) {
   const releases = join(stateRoot, "releases");
   if (!existsSync(releases)) return [];
@@ -2899,13 +2785,6 @@ function installedPythons(stateRoot) {
   });
 }
 
-/**
- * Remote placement (ADR 0031): stop this product's Host and trading service and remove their
- * autostart, keeping every installed release and all product state, so the product can run on
- * the user's VPS and come back later. Refuses like uninstall while trading work is open, and
- * before stopping anything while a background task (worker) still runs. ``ensure-start``
- * registers the services again.
- */
 export async function disableRuntime({ stateRoot, pluginStateRoot, liveStateRoot, product, environmentName = "production", checkOnly = false }) {
   const home = dirname(stateRoot);
   if (legacyTradingStatePresent(liveStateRoot))
@@ -2942,7 +2821,7 @@ const VENUE_PROBES = Object.freeze([
   ["gate", "https://api.gateio.ws/api/v4/spot/time", null],
   ["hyperliquid", "https://api.hyperliquid.xyz/info", '{"type":"meta"}'],
 ]);
-const DASHBOARD_PORTS = Object.freeze([9797, 19797]);
+const DASHBOARD_PORTS = Object.freeze([ENVIRONMENT_PORTS.production, ENVIRONMENT_PORTS.local]);
 
 function linuxCommand(name, args) {
   const path = [`/usr/bin/${name}`, `/bin/${name}`].find((candidate) => existsSync(candidate));
@@ -2959,7 +2838,6 @@ function lingerEnabled() {
   return null;
 }
 
-/** LISTEN sockets on a Dashboard port bound to anything but loopback (/proc/net/tcp{,6}). */
 export function exposedDashboardPorts(tables) {
   const exposed = [];
   for (const [family, text] of tables) {
@@ -2986,13 +2864,6 @@ async function probeVenue([venue, url, body]) {
   } catch { return { venue, result: "unreachable", status: null }; }
 }
 
-/**
- * ``host-check``: facts the plugin needs before it installs or keeps a Runtime on a remote
- * machine (ADR 0031): platform and glibc, Node, the user service manager, linger, clock
- * synchronization, free disk and memory, Dashboard ports open beyond loopback, and whether
- * each venue answers from this network. It only reads: the plugin turns linger on (with the
- * user's sudo) before it installs a Runtime there.
- */
 export async function hostCheck({ home, product, network = true }) {
   const target = (() => { try { return currentTarget(); } catch { return { os: null, arch: null, osVersion: hostRelease(), glibc: null }; } })();
   const linux = target.os === "linux";
@@ -3045,11 +2916,6 @@ function recordedHostAlive(stateRoot) {
   catch { fail("host_state_invalid", "Host ownership cannot be verified"); }
 }
 
-/**
- * ``bootstrap service <status|start|restart|stop> --service host|tradingd [--force yes]``
- * (design/11 section 2). The Host runs ``start`` and ``restart`` of the trading service
- * through the commands recorded in ``services.json`` (D43).
- */
 export function managedTradingRecovery({ home, stateRoot, liveStateRoot, environmentName, services,
   birthOf = processBirth, inventory, environmentOf }) {
   const record = readServicesRecord(home);
@@ -3115,7 +2981,7 @@ export async function serviceCommand({ action, kind, force, home, stateRoot, plu
   }
   if (action !== "stop") {
     const runtime = await activeRuntime(stateRoot);
-    const liveDashboardPort = Number(process.env.ALGOROVER_LIVE_DASHBOARD_PORT ?? 9797);
+    const liveDashboardPort = Number(process.env.ALGOROVER_LIVE_DASHBOARD_PORT ?? ENVIRONMENT_PORTS.production);
     const hostArgs = hostArguments({ root: runtime.root, manifest: runtime.manifest, stateRoot, pluginStateRoot, liveStateRoot,
       marketplaceOrigin, environmentName, hostPort: DEFAULT_HOST_PORT, liveDashboardPort });
     refreshServices({ home, runtime, product, environmentName, marketplaceOrigin, liveStateRoot, hostArgs, mode: readServicesRecord(home)?.mode ?? null });
@@ -3159,14 +3025,12 @@ function absoluteOption(options, name, fallback) {
 const LIFECYCLE_COMMANDS = ["ensure-start", "start", "update", "repair", "status", "stop", "restart", "service", "uninstall", "disable", "gc", "doctor", "host-check"];
 const SERVICE_ACTIONS = ["status", "start", "restart", "stop"];
 
-// ``service <action> --name value ...``: the action is the only positional argument.
 function commandOptions(arguments_) {
   if (arguments_[0] !== "service") return parseOptions(arguments_.slice(1));
   if (!SERVICE_ACTIONS.includes(arguments_[1])) fail("usage", "service <status|start|restart|stop> --service host|tradingd");
   return parseOptions(arguments_.slice(2));
 }
 
-// hostStartTimeoutMs exists for tests of the damaged-file path; production uses the default.
 export async function cli(arguments_, { hostStartTimeoutMs = HOST_START_TIMEOUT_MS } = {}) {
   const command = arguments_[0];
   // Reject unknown commands before any lock or state directory is created.
@@ -3176,7 +3040,7 @@ export async function cli(arguments_, { hostStartTimeoutMs = HOST_START_TIMEOUT_
   if (product !== "live") fail("usage", "bootstrap requires --product live");
   const home = absoluteOption(options, "runtime-home", join(homedir(), `.algorover-runtime-${product}-production`));
   const environmentName = option(options, "environment", "production");
-  validateEnvironmentIsolation({ environmentName, marketplaceOrigin: option(options, "marketplace-origin", environmentName === "local" ? LOCAL_MARKETPLACE_ORIGIN : PRODUCTION_MARKETPLACE_ORIGIN), runtimeHome: home, liveStateRoot: absoluteOption(options, "live-state-root", join(homedir(), ".algorover")), liveDashboardPort: Number(process.env.ALGOROVER_LIVE_DASHBOARD_PORT ?? 9797) });
+  validateEnvironmentIsolation({ environmentName, marketplaceOrigin: option(options, "marketplace-origin", environmentName === "local" ? LOCAL_MARKETPLACE_ORIGIN : PRODUCTION_MARKETPLACE_ORIGIN), runtimeHome: home, liveStateRoot: absoluteOption(options, "live-state-root", join(homedir(), ".algorover")), liveDashboardPort: Number(process.env.ALGOROVER_LIVE_DASHBOARD_PORT ?? ENVIRONMENT_PORTS.production) });
   if (["status", "doctor", "host-check"].includes(command) || (command === "service" && arguments_[1] === "status")) return cliUnlocked(arguments_, hostStartTimeoutMs);
   return withLifecycleLock(join(home, "runtime"), () => cliUnlocked(arguments_, hostStartTimeoutMs));
 }

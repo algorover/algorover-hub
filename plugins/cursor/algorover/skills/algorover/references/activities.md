@@ -6,7 +6,8 @@ set to the language the user writes in. It reads the activities AlgoRover operat
 publish; it needs no sign-in, and it changes nothing.
 
 - The tool returns only running activities, in the order operations set, with no dates. Give
-  each one with its title, what it is about, and its link as a clickable link. When an activity
+  each one with its title, what it is about, and its link as a clickable link. The link is
+  already the page for the `locale` you passed; give it as returned. When an activity
   has `details`, use them to answer questions about rules, rewards or how to take part.
 - An empty list means there is no activity right now: tell the user so (当前暂无活动). Do not
   list past or upcoming activities, and do not make one up.

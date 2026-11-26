@@ -31,6 +31,9 @@ Call `algorover_runtime_status`, then `algorover_runtime_start` when the bound t
 needs starting, installation or recovery. Let the script decide whether to reuse,
 start, prepare or resume; do not infer process liveness from stored job states or
 historical lifecycle phases and do not assemble alternative shell recovery commands.
+Before a call that installs for the first time (`state=not_installed`), tell the user in one
+sentence that it downloads a few hundred MB and can take several minutes with nothing
+appearing in the chat meanwhile.
 Wait for the original call's final result; yielded/running is not completed. If the
 script reports `runtime_operation_pending`, wait on that call or query status with
 bounded backoff, without parallel open calls or duplicate installations. Status text

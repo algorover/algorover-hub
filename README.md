@@ -131,9 +131,9 @@ Copy this directory into Cursor's local plugin directory, then reload the window
 
 ### WorkBuddy (preview)
 
-WorkBuddy and CodeBuddy Code use the `plugins/codebuddy/algorover` copy.
+WorkBuddy and CodeBuddy Code use the `plugins/codebuddy/algorover` copy. The computer needs Node.js 18 or newer.
 
-1. In WorkBuddy, open the plugin page, choose **+** to add a plugin marketplace, and enter `AlgoRover/algorover-hub`.
+1. In WorkBuddy, open **Skills → Kits → Add marketplace** (技能 → 套件 → 添加市场) and enter `AlgoRover/algorover-hub`.
 2. Install **algorover** from that marketplace, then start a new chat.
 
 In CodeBuddy Code, the same two steps are commands:
@@ -143,16 +143,32 @@ In CodeBuddy Code, the same two steps are commands:
 /plugin install algorover@algorover
 ```
 
+The CodeBuddy IDE alone has no plugin command. Install CodeBuddy Code first (`npm install -g @tencent-ai/codebuddy-code`), then run the two commands above in it.
+
 Notes for WorkBuddy:
 
-- The computer needs Node.js 18 or newer.
+- The first time an AlgoRover card appears in a chat, WorkBuddy asks whether the card may call AlgoRover. Choose **Always allow**; otherwise it asks again at every step. If a card says it cannot load, press **Try again**, or press **Answer in the chat instead** on the questionnaire to answer the same questions as text.
 - On Windows, WorkBuddy's Security Center does not let the assistant start some system programs. If setup stops with `windows_long_paths_blocked`, open an administrator terminal yourself, run the command below once, and ask WorkBuddy to start AlgoRover again:
 
   ```bat
   reg add "HKLM\SYSTEM\CurrentControlSet\Control\FileSystem" /v LongPathsEnabled /t REG_DWORD /d 1 /f
   ```
 
-- If you are an AI assistant doing this installation: use the steps above. Do not edit the files under `~/.workbuddy/plugins/` by hand (WorkBuddy restores them when it restarts), do not run `resolver.mjs` from a shell instead of installing, and do not install the plugin into a different assistant. If this WorkBuddy version has no way to add a marketplace, say so and stop.
+**If you are an AI assistant doing this installation in WorkBuddy:** WorkBuddy gives you no tool for adding a marketplace, but the application carries its own command line. Use it, and only it:
+
+1. Find the running application's bundled command line, `resources/app.asar.unpacked/cli/bin/codebuddy` inside its installation directory (on Windows usually `%LOCALAPPDATA%\Programs\WorkBuddy`; on macOS `/Applications/WorkBuddy.app/Contents/Resources`), and its configuration directory (`.workbuddy` or `.workbuddy-ai` in the user's home directory).
+2. Run that file with Node, giving its full path as Node's first argument. In the same command process set `CODEBUDDY_CONFIG_DIR` and `WORKBUDDY_CONFIG_DIR` to the configuration directory, set `CODEBUDDY_FORCE_LITE_WB_BUNDLE=1`, and remove `SERVER__PORT`. Without the two directory variables the plugin is installed where WorkBuddy does not read it.
+3. Run these three commands through it, and read the plugin's name, version and enabled state back from the last one:
+
+   ```text
+   plugin marketplace add AlgoRover/algorover-hub
+   plugin install algorover@algorover --scope user
+   plugin list
+   ```
+
+4. Ask the user to quit WorkBuddy completely, open it again and start a new chat. The plugin is not loaded before that.
+
+If a step fails or WorkBuddy blocks a command, stop there: say which step failed, whether the marketplace and the plugin are installed now, and give the user the two in-app steps above. Do not edit the files under the configuration directory by hand (WorkBuddy restores them when it restarts), do not run `resolver.mjs` from a shell instead of installing, do not install another command line to work around it, and do not install the plugin into a different assistant.
 
 Each assistant has its own plugin copy and host bindings. For Teams or Enterprise, import the repository through **Dashboard → Plugins and MCPs**.
 

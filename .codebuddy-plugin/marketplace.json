@@ -4,7 +4,7 @@
       "name": "algorover",
       "source": "./plugins/codebuddy/algorover",
       "description": "Lightweight router for the local AlgoRover Live Runtime Host.",
-      "version": "0.0.20"
+      "version": "0.0.21"
     }
   ],
   "name": "algorover",
