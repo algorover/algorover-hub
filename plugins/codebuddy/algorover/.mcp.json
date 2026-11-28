@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "algorover-live": {
+      "type": "stdio",
+      "command": "node",
+      "args": [
+        "${CODEBUDDY_PLUGIN_ROOT}/resolver.mjs",
+        "live"
+      ],
+      "env": {
+        "ALGOROVER_ENV": "production",
+        "ALGOROVER_LIST_CARD_TOOLS": "1"
+      }
+    }
+  }
+}

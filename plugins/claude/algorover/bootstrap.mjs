@@ -1,13 +1,12 @@
 #!/usr/bin/env node
 // Dependency-free installer/launcher for the AlgoRover Runtime.
 
-import { createHash, createPublicKey, verify as verifySignature, randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   chmodSync,
   closeSync,
   constants,
   createReadStream,
-  createWriteStream,
   existsSync,
   fstatSync,
   mkdirSync,
@@ -58,7 +57,7 @@ function writeLifecycleState(path, value) {
   try { renameSync(temporary, path); } finally { rmSync(temporary, { force: true }); }
 }
 
-// A retired release keeps its directory name plus a UUID. Migration (WP-098): a switch an
+// A retired release keeps its directory name plus a UUID. Migration: a switch an
 // earlier Bootstrap interrupted names it by the whole 64-digit digest.
 const RETIRED_DIRECTORY = /^(?:[0-9a-f]{16}|[0-9a-f]{64})-[0-9a-f-]{36}$/;
 
@@ -78,7 +77,7 @@ function readLifecycleState(root) {
     if (selection == null) continue;
     if (selection.operation_id !== state.operation_id || selection.target_version !== state.target_version
         || !state.target_ids.includes(selection.target_runtime_id) || !/^sha256:[0-9a-f]{64}$/.test(selection.snapshot_digest)
-        || !["live", "research"].includes(selection.product) || !["local", "production"].includes(selection.environment)
+        || selection.product !== "live" || !["local", "production"].includes(selection.environment)
         || !Array.isArray(selection.processes) || !Array.isArray(selection.jobs)
         || selection.processes.length > 200 || selection.jobs.length > 200
         || selection.processes.some(item => !Number.isSafeInteger(item.pid) || item.pid <= 0 || typeof item.birth !== "string" || !item.birth))
@@ -115,8 +114,6 @@ class LifecycleTransaction {
   }
 }
 
-// The caller holds the existing lifecycle lock only while creating or checking this
-// snapshot, never while the user considers the choice.
 function switchSelection(transaction, { product, environment, runtimeId, processes, jobs }) {
   const snapshot = { product, environment, runtime_id: runtimeId,
     processes: [...processes].sort((a, b) => a.pid - b.pid),
@@ -167,7 +164,7 @@ return { LifecycleTransaction, readLifecycleState, writeLifecycleState, runLiveM
 })();
 import * as __algorover_processes_dependency_0 from "node:child_process";
 import * as __algorover_processes_dependency_1 from "node:path";
-const { runtimeProcessesByRole, stopAuthorizedProcesses, runtimeExecutablesInUse, managedTradingProcesses } = (() => {
+const { runtimeProcessesByRole, stopAuthorizedProcesses, runtimeExecutablesInUse, managedTradingProcesses, launcherKeepers } = (() => {
 // Inventory and stop processes running a verified Runtime interpreter.
 const { spawnSync } = __algorover_processes_dependency_0;
 const { resolve, join } = __algorover_processes_dependency_1;
@@ -185,7 +182,7 @@ function classifyRuntimeCommand(executable, command) {
   if (/^(?:-(?:I|B|u)\s+)*-m\s+algorover\.trading_engine(?:\s|$)/u.test(args)) return "engine";
   // Runtimes installed before the Live entry was renamed still run `_serve_unmanaged_for_test`;
   // upgrades must recognize their Dashboards to stop them.
-  if (/^(?:-(?:I|B|u)\s+)*-c\s+["']?from (?:algorover\.dashboard\.http import (?:serve|_serve_unmanaged_for_test)|algorover_research\.ui import serve)(?:\s|;|$)/u.test(args)) return "dashboard";
+  if (/^(?:-(?:I|B|u)\s+)*-c\s+["']?from algorover\.dashboard\.http import (?:serve|_serve_unmanaged_for_test)(?:\s|;|$)/u.test(args)) return "dashboard";
   return null;
 }
 
@@ -220,16 +217,25 @@ $me=[System.Security.Principal.WindowsIdentity]::GetCurrent().Name;
   });
 }
 
+function launcherKeepers({ launcher, kind, platform = process.platform, inventory = processInventory }) {
+  if (platform === "win32") {
+    const wscript = join(process.env.SYSTEMROOT ?? "C:\\Windows", "System32", "wscript.exe");
+    const expected = new Set([launcher, `"${launcher}"`].map((item) => `//b //nologo ${item} ${kind}`.toLowerCase()));
+    return inventory({ executables: [wscript] }).flatMap((entry) => {
+      const prefix = [wscript + " ", '"' + wscript + '" '].find((value) => entry.command.startsWith(value));
+      return prefix && expected.has(entry.command.slice(prefix.length).trim().toLowerCase()) && entry.pid !== process.pid ? [entry.pid] : [];
+    });
+  }
+  const command = `/bin/sh ${launcher} keep ${kind}`;
+  return inventory().flatMap((entry) => entry.command === command && Number.isSafeInteger(entry.pid) && entry.pid > 0 && entry.pid !== process.pid ? [entry.pid] : []);
+}
+
 function runtimeExecutablesInUse(executables) {
   const entries = processInventory({ executables });
   return new Set(executables.filter(executable => entries.some(entry =>
     entry.command.startsWith(executable + " ") || entry.command.startsWith('"' + executable + '" '))));
 }
 
-/**
- * Processes of one Runtime interpreter with the given roles, identified by their command
- * line at this moment -- never by a saved process id (v2/11 section 1.3).
- */
 function runtimeProcessesByRole({ python, roles, birthOf, inventory = processInventory }) {
   const executable = resolve(python);
   return inventory({ executables: [executable] }).flatMap((entry) => {
@@ -243,12 +249,11 @@ function runtimeProcessesByRole({ python, roles, birthOf, inventory = processInv
 function recoveryEnvironment(pid) {
   const result = spawnSync("/bin/ps", ["eww", "-p", String(pid), "-o", "command="], { encoding: "utf8", timeout: 3000, maxBuffer: 1024 * 1024 });
   if (result.status !== 0) throw processFailure("runtime_process_identity_unverified");
-  // 只提取归属校验字段；原始进程环境不返回调用方，也不进入诊断日志。
+  // Extract only the ownership check fields; the raw process environment is neither returned to the caller nor written to diagnostic logs.
   return Object.fromEntries(["ALGOROVER_HOME", "ALGOROVER_RUNTIME_ID"].map(name =>
     [name, new RegExp(`(?:^| )${name}=(.*?)(?= [A-Za-z_][A-Za-z0-9_]*=|$)`, "su").exec(result.stdout.trim())?.[1]]));
 }
 
-/** 显式恢复的信号范围：已验证服务 PID 及其直属引擎，不能据失联推断账户没有工作。 */
 function managedTradingProcesses({ pid, runtimes, stateRoot, environment, birthOf,
   inventory = processInventory, environmentOf = recoveryEnvironment }) {
   const entries = inventory({ executables: runtimes.map(runtime => runtime.python) });
@@ -259,11 +264,11 @@ function managedTradingProcesses({ pid, runtimes, stateRoot, environment, birthO
   const selected = [supervisor, ...entries.filter(entry => entry.parent === pid
     && classifyRuntimeCommand(runtime.python, entry.command) === "engine")];
   const births = new Map(selected.map(entry => [entry.pid, birthOf(entry.pid)]));
-  // 一次复扫覆盖整个集合，避免账户数增加时反复扫描系统进程表。
+  // One rescan covers the whole set, so the system process table is not scanned repeatedly as the number of accounts grows.
   const refreshed = new Map(inventory({ executables: [runtime.python] }).map(entry => [entry.pid, entry]));
   return selected.map(entry => {
     const birth = births.get(entry.pid);
-    // inventory 与 birth 之间也可能复用 PID；在 birth 两侧重新核对现场命令和父进程。
+    // A PID can also be reused between inventory and birth; re-check the live command and parent process on both sides of birth.
     const current = refreshed.get(entry.pid);
     const scope = environmentOf(entry.pid);
     if (!birth || birthOf(entry.pid) !== birth || scope.ALGOROVER_HOME !== stateRoot
@@ -299,7 +304,7 @@ async function stopAuthorizedProcesses(processes, { birthOf, signal = (pid, kind
   while (selected.some(remains) && Date.now() < deadline) await wait(50);
   if (selected.some(remains)) throw processFailure("runtime_process_stop_failed");
 }
-return { runtimeProcessesByRole, stopAuthorizedProcesses, runtimeExecutablesInUse, managedTradingProcesses };
+return { runtimeProcessesByRole, stopAuthorizedProcesses, runtimeExecutablesInUse, managedTradingProcesses, launcherKeepers };
 })();
 import * as __algorover_services_dependency_0 from "node:child_process";
 import * as __algorover_services_dependency_1 from "node:crypto";
@@ -308,7 +313,7 @@ import * as __algorover_services_dependency_3 from "node:os";
 import * as __algorover_services_dependency_4 from "node:path";
 const { ServiceManager, capturedEnvironment, launcherPath, readServicesRecord, resolvedPlacement, writeLauncher, writeServicesRecord } = (() => {
 // User-level services: launcher, service definitions and the service manager
-// (docs/architecture/v2/11 section 1; decisions D40, D41).
+// (docs/architecture/design/11 section 1; decisions D40, D41).
 //
 // The service definitions point at a fixed launcher under the Runtime home. The
 // launcher carries the current Runtime's Python, arguments and environment and is
@@ -322,12 +327,13 @@ const { chmodSync, closeSync, constants, existsSync, lstatSync, mkdirSync, openS
 const { homedir } = __algorover_services_dependency_3;
 const { dirname, join } = __algorover_services_dependency_4;
 
+
 const SERVICES_SCHEMA = "algorover-services-v1";
 const MANAGED_MODES = { darwin: "launchd", linux: "systemd", win32: "schtasks" };
 // Environment the services keep from the installing session; everything else is dropped.
 // The Host passes these on when it runs bootstrap, which rewrites the launcher from them.
 const CAPTURED = ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "ALGOROVER_PROXY_URL", "ALGOROVER_PROXY_MODE",
-  "XDG_RUNTIME_DIR", "TMPDIR", "LANG", "LC_ALL", "ALGOROVER_LIVE_DASHBOARD_PORT", "ALGOROVER_RESEARCH_DASHBOARD_PORT",
+  "XDG_RUNTIME_DIR", "TMPDIR", "LANG", "LC_ALL", "ALGOROVER_LIVE_DASHBOARD_PORT",
   "ALGOROVER_SERVICE_MODE", "ALGOROVER_RUNTIME_PLACEMENT"];
 // Remote mode (Runtime on the user's VPS, plugin on their computer): the Host reports it so
 // the Dashboard can say where it runs. Only "remote" is kept; local launchers stay unchanged,
@@ -335,31 +341,29 @@ const CAPTURED = ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "ALGOROV
 const PLACEMENT = "ALGOROVER_RUNTIME_PLACEMENT";
 const PLACEMENTS = ["local", "remote"];
 const LAUNCHD_PREFIX = "ai.algorover.";
+// Detached restart loop of the POSIX launcher: wait 2 s after a failed exit, doubling up to
+// 60 s; a run that lasted 60 s starts over at 2 s. (The Windows launcher always waits 60 s.)
+const KEEP_FIRST_DELAY_SECONDS = 2;
+const KEEP_MAX_DELAY_SECONDS = 60;
+const KEEP_STABLE_SECONDS = 60;
 
 function failure(code) { return Object.assign(new Error(code), { code }); }
 
 function serviceNames(product, environment) {
   const prefix = environment === "local" ? "algorover-local-" : "algorover-";
-  return { host: `${prefix}host-${product}`, tradingd: product === "live" ? `${prefix}tradingd` : null };
+  return { host: `${prefix}host-${product}`, tradingd: `${prefix}tradingd` };
 }
 
 function launcherPath(home, platform = process.platform) {
   return join(home, "bin", platform === "win32" ? "algorover-launch.vbs" : "algorover-launch");
 }
 
-/**
- * Where this Runtime runs. The plugin's bridge always says it (the VPS copy "remote", the one on
- * the user's computer "local"). A caller that says nothing (a command typed on the machine, the
- * Host starting the trading service) keeps what `runtime/services.json` recorded, so it can
- * neither turn a VPS Runtime into a local one nor the other way round.
- */
 function resolvedPlacement(source, recorded) {
   const stated = Object.entries(source).filter(([key]) => key.toUpperCase() === PLACEMENT).map(([, value]) => value);
   const chosen = stated.find((value) => PLACEMENTS.includes(value)) ?? recorded;
   return chosen === "remote" ? "remote" : "local";
 }
 
-/** The session environment a launcher pins (proxy, locale, socket directory roots and remote placement). */
 function capturedEnvironment(source = process.env, placement = undefined) {
   if (placement !== undefined) {
     source = { ...Object.fromEntries(Object.entries(source).filter(([key]) => key.toUpperCase() !== PLACEMENT)), [PLACEMENT]: placement };
@@ -400,16 +404,11 @@ const shellQuote = (value) => `'${String(value).replaceAll("'", "'\\''")}'`;
 const vbsString = (value) => `"${String(value).replaceAll('"', '""')}"`;
 const windowsArgument = (value) => /[\s"]/u.test(value) ? `"${String(value).replaceAll('"', '\\"')}"` : String(value);
 
-/**
- * spec: { runtimeId, python, host: [arguments after python], tradingd: { stateRoot, environment } | null,
- *         environment: captured variables }
- */
 function renderLauncher(spec, platform = process.platform) {
   const base = { PYTHONDONTWRITEBYTECODE: "1", PYTHONNOUSERSITE: "1", PYTHONUTF8: "1", ...spec.environment };
-  const tradingd = spec.tradingd === null ? null : ["-I", "-B", "-m", "algorover.tradingd", "--environment", spec.tradingd.environment];
-  const tradingdEnvironment = spec.tradingd === null ? {} : { ALGOROVER_HOME: spec.tradingd.stateRoot, ALGOROVER_RUNTIME_ID: spec.runtimeId };
+  const tradingd = ["-I", "-B", "-m", "algorover.tradingd", "--environment", spec.tradingd.environment];
+  const tradingdEnvironment = { ALGOROVER_HOME: spec.tradingd.stateRoot, ALGOROVER_RUNTIME_ID: spec.runtimeId };
   if (platform === "win32") {
-    // The interpreter is always quoted: CreateProcess splits an unquoted path at spaces.
     const command = (args) => vbsString([`"${spec.python}"`, ...args.map(windowsArgument)].join(" "));
     const set = (values) => Object.entries(values).map(([key, value]) => `env(${vbsString(key)}) = ${vbsString(value)}`);
     return [
@@ -423,7 +422,7 @@ function renderLauncher(spec, platform = process.platform) {
       "If WScript.Arguments.Count < 1 Then WScript.Quit 2",
       "Select Case WScript.Arguments(0)",
       `  Case "host": command = ${command(["-I", "-B", "-m", "algorover_runtime_host.host_main", ...spec.host])}`,
-      ...(tradingd === null ? [] : [`  Case "tradingd"`, ...set(tradingdEnvironment).map((line) => `    ${line}`), `    command = ${command(tradingd)}`]),
+      `  Case "tradingd"`, ...set(tradingdEnvironment).map((line) => `    ${line}`), `    command = ${command(tradingd)}`,
       "  Case Else: WScript.Quit 2",
       "End Select",
       "Do",
@@ -446,8 +445,22 @@ function renderLauncher(spec, platform = process.platform) {
     "[ $# -gt 0 ] && shift",
     "case \"$command\" in",
     `  host) exec ${[spec.python, "-I", "-B", "-m", "algorover_runtime_host.host_main", ...spec.host].map(shellQuote).join(" ")} "$@" ;;`,
-    ...(tradingd === null ? [] : [
-      `  tradingd) ${exports(tradingdEnvironment).join("; ")}; exec ${[spec.python, ...tradingd].map(shellQuote).join(" ")} "$@" ;;`]),
+    `  tradingd) ${exports(tradingdEnvironment).join("; ")}; exec ${[spec.python, ...tradingd].map(shellQuote).join(" ")} "$@" ;;`,
+    // Detached mode only (no service manager): rerun the service after a failed exit, as the
+    // service manager would. Exit code 0 is a deliberate stop or "already running". Each run
+    // reads this file again, so an upgrade is followed; a removed launcher ends the loop.
+    "  keep)",
+    "    case \"$1\" in host|tradingd) ;; *) exit 2 ;; esac",
+    // Bootstrap may run with no PATH; the lookup default is not exported to the service.
+    "    [ -n \"${PATH:-}\" ] || PATH=/usr/bin:/bin",
+    `    delay=${KEEP_FIRST_DELAY_SECONDS}`,
+    "    while [ -f \"$0\" ]; do",
+    "      started=$(date +%s)",
+    "      /bin/sh \"$0\" \"$1\" && exit 0",
+    `      [ $(( $(date +%s) - started )) -ge ${KEEP_STABLE_SECONDS} ] && delay=${KEEP_FIRST_DELAY_SECONDS}`,
+    "      sleep \"$delay\"",
+    `      delay=$(( delay * 2 )); [ "$delay" -gt ${KEEP_MAX_DELAY_SECONDS} ] && delay=${KEEP_MAX_DELAY_SECONDS}`,
+    "    done ;;",
     "  *) echo 'usage: algorover-launch host|tradingd' >&2; exit 2 ;;",
     "esac",
     "",
@@ -469,7 +482,6 @@ function currentContent(path, encoding) {
   try { return lstatSync(path).isFile() ? readFileSync(path, encoding) : null; } catch { return null; }
 }
 
-/** Write the launcher when its content changed; returns whether it did. */
 function writeLauncher(home, spec, platform = process.platform) {
   const path = launcherPath(home, platform);
   const content = renderLauncher(spec, platform);
@@ -488,7 +500,6 @@ function sameLauncher(installed, expected, platform) {
   return installed === expected;
 }
 
-/** Launcher path recorded by a Windows task, or null when the action is not ours. */
 function launcherFromTaskXml(xmlText) {
   const text = String(xmlText).replaceAll("\u0000", "").replace(/^\uFEFF/u, "");
   const match = text.match(/<Arguments>([^<]*)<\/Arguments>/u);
@@ -513,7 +524,6 @@ function launcherFromDefinition(platform, content) {
 }
 const systemdQuote = (value) => `"${String(value).replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("%", "%%").replaceAll("$", "$$$$")}"`;
 
-/** The service definition file for one service: { path, content (string), encoding }. */
 function renderDefinition({ platform, home, name, kind, product, environment, launcher, user = null, configHome = homedir() }) {
   const description = `AlgoRover ${kind === "host" ? `${product} Host` : "trading service"} (${environment})`;
   const log = join(home, "runtime", "logs", `${kind}.log`);
@@ -571,7 +581,6 @@ function renderDefinition({ platform, home, name, kind, product, environment, la
   throw failure("platform_unsupported");
 }
 
-// Absolute paths: bootstrap runs with a minimal environment that may have no PATH.
 function systemCommand(command) {
   if (command === "launchctl") return "/bin/launchctl";
   if (command === "systemctl") return ["/usr/bin/systemctl", "/bin/systemctl"].find((path) => existsSync(path)) ?? "/usr/bin/systemctl";
@@ -584,23 +593,25 @@ function defaultRun(command, args) {
   return { status: result.error ? null : result.status, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
 }
 
-/**
- * One product's services under one service manager. ``run(command, args)`` is injected in
- * tests; the default runs the real manager and is never used by tests (D41).
- */
 class ServiceManager {
   constructor({ home, product, environment, platform = process.platform, run = defaultRun, configHome = homedir(),
     uid = typeof process.getuid === "function" ? process.getuid() : null,
     user = process.env.USERDOMAIN && process.env.USERNAME ? `${process.env.USERDOMAIN}\\${process.env.USERNAME}` : process.env.USERNAME ?? null,
-    spawnDetached = defaultSpawnDetached, managed = process.env.ALGOROVER_SERVICE_MODE !== "detached" }) {
+    spawnDetached = defaultSpawnDetached, managed = process.env.ALGOROVER_SERVICE_MODE !== "detached",
+    keepers = launcherKeepers, signal = (pid) => process.kill(pid, "SIGTERM") }) {
     // ALGOROVER_SERVICE_MODE=detached: never touch the service manager (tests, managed desktops).
-    Object.assign(this, { home, product, environment, platform, run, configHome, uid, user, spawnDetached, managed });
+    Object.assign(this, { home, product, environment, platform, run, configHome, uid, user, spawnDetached, managed, keepers, signal });
     this.names = serviceNames(product, environment);
     this.launcher = launcherPath(home, platform);
     this.mode = null;
+    // Why the last ``ensureRunning`` started detached, or null when the manager runs the service.
+    this.fallback = null;
+    this.#failed = null;
   }
 
-  kinds() { return this.names.tradingd === null ? ["host"] : ["host", "tradingd"]; }
+  #failed;
+
+  kinds() { return ["host", "tradingd"]; }
 
   #definition(kind) {
     return renderDefinition({ platform: this.platform, home: this.home, name: this.names[kind], kind, product: this.product,
@@ -610,8 +621,14 @@ class ServiceManager {
   #label(kind) { return `gui/${this.uid}/${LAUNCHD_PREFIX}${this.names[kind]}`; }
   #task(kind) { return `AlgoRover\\${this.names[kind]}`; }
   #ok(command, args) { return this.run(command, args).status === 0; }
+  #must(command, args) {
+    const result = this.run(command, args);
+    if (result.status === 0) return true;
+    const detail = String(result.stderr || result.stdout || "").split("\n").map((line) => line.trim()).find(Boolean) ?? "";
+    this.#failed = { command: [command, ...args].join(" ").slice(0, 300), status: result.status, detail: detail.slice(0, 300) };
+    return false;
+  }
 
-  /** Whether the manager has the service loaded (it may or may not run right now). */
   registered(kind) {
     if (!this.managed) return false;
     if (this.platform === "darwin") return this.#ok("launchctl", ["print", this.#label(kind)]);
@@ -619,7 +636,6 @@ class ServiceManager {
     return this.#ok("schtasks", ["/Query", "/TN", this.#task(kind)]);
   }
 
-  /** Whether the service's process currently runs according to the manager. */
   active(kind) {
     if (!this.managed) return false;
     if (this.platform === "darwin") return /\bstate = running\b/u.test(this.run("launchctl", ["print", this.#label(kind)]).stdout);
@@ -627,7 +643,6 @@ class ServiceManager {
     return /"Running"/u.test(this.run("schtasks", ["/Query", "/TN", this.#task(kind), "/FO", "CSV", "/NH"]).stdout);
   }
 
-  /** Launcher path the loaded service actually runs, or null when it cannot be read. */
   #registeredLauncher(kind) {
     if (this.platform === "win32") {
       const result = this.run("schtasks", ["/Query", "/TN", this.#task(kind), "/XML"]);
@@ -640,7 +655,6 @@ class ServiceManager {
     return launcherFromDefinition(this.platform, content);
   }
 
-  /** 失联恢复只接受当前用户、当前环境且启动器属于本 Runtime home 的 macOS 服务。 */
   recoveryPid(kind) {
     if (!this.managed || this.platform !== "darwin") throw failure("runtime_process_identity_unverified");
     const result = this.run("launchctl", ["print", this.#label(kind)]);
@@ -653,12 +667,6 @@ class ServiceManager {
     return pid;
   }
 
-  /**
-   * Write the definition and load it when it is new or changed. A loaded trading
-   * service is not reloaded for other edits: unloading it would drain every engine.
-   * A different launcher path is another installation, so the loaded service is
-   * stopped, unregistered and replaced. Returns false when the manager is unavailable.
-   */
   register(kind, { reloadLoaded = kind !== "tradingd" } = {}) {
     const definition = this.#definition(kind);
     const bytes = definition.encoding === "utf16le"
@@ -672,37 +680,43 @@ class ServiceManager {
       this.stop(kind);
       this.unregister(kind);
     } else if (loaded && (!changed || !reloadLoaded)) return true;
-    try { atomicWrite(definition.path, bytes, 0o600); } catch { return false; }
+    try { atomicWrite(definition.path, bytes, 0o600); } catch {
+      this.#failed = { command: null, status: null, detail: "service_definition_write_failed" };
+      return false;
+    }
     if (this.platform === "darwin") {
       if (loaded) this.run("launchctl", ["bootout", this.#label(kind)]);
-      return this.#ok("launchctl", ["bootstrap", `gui/${this.uid}`, definition.path]);
+      return this.#must("launchctl", ["bootstrap", `gui/${this.uid}`, definition.path]);
     }
     if (this.platform === "linux") {
-      return this.#ok("systemctl", ["--user", "daemon-reload"]) && this.#ok("systemctl", ["--user", "enable", `${this.names[kind]}.service`]);
+      return this.#must("systemctl", ["--user", "daemon-reload"]) && this.#must("systemctl", ["--user", "enable", `${this.names[kind]}.service`]);
     }
-    return this.#ok("schtasks", ["/Create", "/TN", this.#task(kind), "/XML", definition.path, "/F"]);
+    return this.#must("schtasks", ["/Create", "/TN", this.#task(kind), "/XML", definition.path, "/F"]);
   }
 
-  /** Start through the manager (a no-op when it already runs). */
   start(kind) {
-    if (this.platform === "darwin") return this.#ok("launchctl", ["kickstart", this.#label(kind)]);
-    if (this.platform === "linux") return this.#ok("systemctl", ["--user", "start", `${this.names[kind]}.service`]);
-    return this.#ok("schtasks", ["/Run", "/TN", this.#task(kind)]);
+    if (this.platform === "darwin") return this.#must("launchctl", ["kickstart", this.#label(kind)]);
+    if (this.platform === "linux") return this.#must("systemctl", ["--user", "start", `${this.names[kind]}.service`]);
+    return this.#must("schtasks", ["/Run", "/TN", this.#task(kind)]);
   }
 
-  /**
-   * Stop through the manager without it restarting the process. Only for a process that
-   * did not stop through its own protocol (Host ``/host/stop``, trading service drain).
-   */
+  stopKeeper(kind) {
+    if (readServicesRecord(this.home)?.mode !== "detached") return;
+    for (const pid of this.keepers({ launcher: this.launcher, kind, platform: this.platform })) {
+      try { this.signal(pid); } catch (error) { if (error.code !== "ESRCH") throw failure("runtime_process_stop_failed"); }
+    }
+  }
+
   stop(kind) {
+    this.stopKeeper(kind);
     if (!this.managed) return;
     if (this.platform === "darwin") this.run("launchctl", ["bootout", this.#label(kind)]);
     else if (this.platform === "linux") this.run("systemctl", ["--user", "stop", `${this.names[kind]}.service`]);
     else this.run("schtasks", ["/End", "/TN", this.#task(kind)]);
   }
 
-  /** Remove the definition. The caller has already stopped the service through its own protocol. */
   unregister(kind) {
+    this.stopKeeper(kind);
     if (!this.managed) return;
     const definition = this.#definition(kind);
     if (this.platform === "darwin") this.run("launchctl", ["bootout", this.#label(kind)]);
@@ -712,16 +726,17 @@ class ServiceManager {
     if (this.platform === "linux") this.run("systemctl", ["--user", "daemon-reload"]);
   }
 
-  /**
-   * Make sure ``kind`` is registered and started. Falls back to starting the launcher
-   * detached (no autostart, no crash restart) when the manager is unavailable.
-   */
   ensureRunning(kind) {
     if (!(this.platform in MANAGED_MODES)) throw failure("platform_unsupported");
+    this.#failed = null;
     if (this.managed && this.register(kind) && this.start(kind)) {
       this.mode = MANAGED_MODES[this.platform];
+      this.fallback = null;
       return this.mode;
     }
+    this.fallback = this.managed
+      ? { reason: "manager_unavailable", service: kind, command: null, status: null, detail: "", ...this.#failed }
+      : { reason: "forced", service: kind };
     this.spawnDetached({ platform: this.platform, launcher: this.launcher, kind, log: join(this.home, "runtime", "logs", `${kind}.log`) });
     this.mode = "detached";
     return this.mode;
@@ -734,13 +749,12 @@ function defaultSpawnDetached({ platform, launcher, kind, log }) {
   try {
     const [command, args] = platform === "win32"
       ? [join(process.env.SYSTEMROOT ?? "C:\\Windows", "System32", "wscript.exe"), ["//B", "//Nologo", launcher, kind]]
-      : ["/bin/sh", [launcher, kind]];
+      : ["/bin/sh", [launcher, "keep", kind]];
     const child = spawn(command, args, { detached: true, stdio: ["ignore", output, output], windowsHide: true });
     child.unref();
   } finally { closeSync(output); }
 }
 
-/** ``runtime/services.json``: how and where the services run and the commands the Host may run (D43). */
 function writeServicesRecord(home, value) {
   atomicWrite(join(home, "runtime", "services.json"), `${JSON.stringify({ schema: SERVICES_SCHEMA, ...value }, null, 2)}\n`, 0o600);
 }
@@ -756,9 +770,6 @@ function readServicesRecord(home) {
 return { ServiceManager, capturedEnvironment, launcherPath, readServicesRecord, resolvedPlacement, writeLauncher, writeServicesRecord };
 })();
 
-const MANIFEST_DOMAIN = Buffer.from("AlgoRover Runtime Manifest V1\0", "utf8");
-const CHANNEL_DOMAIN = Buffer.from("AlgoRover Runtime Channel V1\0", "utf8");
-const SPKI_ED25519_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
 const MAX_MANIFEST_BYTES = 4 * 1024 * 1024;
 const MAX_CHANNEL_BYTES = 512 * 1024;
 const MAX_FILES = 200_000;
@@ -768,23 +779,18 @@ const ARCHIVE_DOWNLOAD_ATTEMPTS = 3;
 const ARCHIVE_STALL_MS = 120_000;
 const DOWNLOAD_PROGRESS_INTERVAL_MS = 5_000;
 export const RUNTIME_PROBE_TIMEOUT_MS = 300_000;
-// Windows cold starts re-hash the full installed Runtime tree before the Host
-// writes its connection; 60s was below measured verify_tree cost (~66s).
+// A Host start reads file metadata only (hashing the tree took ~66s on Windows and was
+// removed from the start path); the budget still covers a slow machine's Python imports.
 export const HOST_START_TIMEOUT_MS = 90_000;
 const DEFAULT_HOST_PORT = 0;
-const BOOTSTRAP_PRODUCT_VERSION = "0.0.19";
-const BOOTSTRAP_COMPATIBILITY_VERSION = "1.0.0";
-const SUPPORTED_CONTRACT_VERSION = "1.0.0";
+const BOOTSTRAP_PRODUCT_VERSION = "0.0.21";
 const PRODUCTION_MARKETPLACE_ORIGIN = "https://api.algorover.ai";
 const LOCAL_MARKETPLACE_ORIGIN = "http://127.0.0.1:18080";
 // Finder/Explorer may materialize these files while a Runtime state directory
 // is being inspected. They are not Runtime releases and must not make a local
 // build fail; unknown entries remain fail-closed below.
 const GENERATED_FILESYSTEM_METADATA = new Set([".DS_Store", "Thumbs.db", "desktop.ini"]);
-const ENVIRONMENT_PORTS = Object.freeze({
-  local: Object.freeze({ live: 19797, research: 19696 }),
-  production: Object.freeze({ live: 9797, research: 9696 }),
-});
+const ENVIRONMENT_PORTS = Object.freeze({ local: 19797, production: 9797 });
 
 export class BootstrapError extends Error {
   constructor(code, message, details = null) {
@@ -794,30 +800,23 @@ export class BootstrapError extends Error {
   }
 }
 
-export function validateEnvironmentIsolation({ product, environmentName, marketplaceOrigin, runtimeHome, liveStateRoot, researchStateRoot, liveDashboardPort, researchDashboardPort }) {
-  const ports = ENVIRONMENT_PORTS[environmentName];
-  if (ports === undefined) fail("environment_invalid", "Runtime environment is invalid");
-  if (liveDashboardPort !== ports.live || researchDashboardPort !== ports.research) {
-    fail("environment_port_mismatch", `${environmentName} requires Dashboard ports ${ports.live}/${ports.research}`);
+export function validateEnvironmentIsolation({ environmentName, marketplaceOrigin, runtimeHome, liveStateRoot, liveDashboardPort }) {
+  const port = ENVIRONMENT_PORTS[environmentName];
+  if (port === undefined) fail("environment_invalid", "Runtime environment is invalid");
+  if (liveDashboardPort !== port) {
+    fail("environment_port_mismatch", `${environmentName} requires Dashboard port ${port}`);
   }
-  if (product === "live") {
-    const expectedOrigin = environmentName === "local" ? LOCAL_MARKETPLACE_ORIGIN : PRODUCTION_MARKETPLACE_ORIGIN;
-    if (marketplaceOrigin !== expectedOrigin) {
-      fail("environment_origin_mismatch", `${environmentName} Live Runtime requires its fixed Marketplace origin`);
-    }
-  } else if (marketplaceOrigin !== null) {
-    fail("environment_origin_mismatch", "Research Runtime must not receive a Marketplace identity origin");
+  const expectedOrigin = environmentName === "local" ? LOCAL_MARKETPLACE_ORIGIN : PRODUCTION_MARKETPLACE_ORIGIN;
+  if (marketplaceOrigin !== expectedOrigin) {
+    fail("environment_origin_mismatch", `${environmentName} Live Runtime requires its fixed Marketplace origin`);
   }
   if (environmentName === "local") {
     const forbidden = new Set([
       physicalStatePath(join(homedir(), ".algorover-runtime-live")),
-      physicalStatePath(join(homedir(), ".algorover-runtime-research")),
       physicalStatePath(join(homedir(), ".algorover-runtime-live-production")),
-      physicalStatePath(join(homedir(), ".algorover-runtime-research-production")),
       physicalStatePath(join(homedir(), ".algorover")),
-      physicalStatePath(join(homedir(), ".algorover-research")),
     ]);
-    if ([runtimeHome, liveStateRoot, researchStateRoot].some((value) => {
+    if ([runtimeHome, liveStateRoot].some((value) => {
       const candidate = physicalStatePath(value);
       return [...forbidden].some((root) => candidate === root || candidate.startsWith(`${root}${sep}`));
     })) {
@@ -906,19 +905,48 @@ function windowsLongPathsElevationScript(reg) {
   ].join("; ");
 }
 
+// The command a user runs once in an administrator terminal when this process may not start reg.exe.
+const WINDOWS_LONG_PATHS_MANUAL_COMMAND = `reg add "${WINDOWS_LONG_PATHS_KEY}" /v LongPathsEnabled /t REG_DWORD /d 1 /f`;
+
+function windowsProgramUnavailable(result) {
+  return result?.error != null || result?.status == null;
+}
+
+function windowsLongPathsByPowerShell(run, options) {
+  const powershell = windowsSystemExecutable("WindowsPowerShell", "v1.0", "powershell.exe");
+  const script = "$v=(Get-ItemProperty -LiteralPath 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\FileSystem' -ErrorAction Stop).LongPathsEnabled; if ($null -eq $v) { '0' } else { [string][int]$v }";
+  const result = run(powershell, ["-NoProfile", "-NonInteractive", "-Command", script], { ...options, timeout: 30_000 });
+  if (windowsProgramUnavailable(result) || result.status !== 0) return null;
+  const text = String(result.stdout ?? "").trim();
+  return /^[0-9]+$/.test(text) ? Number(text) === 1 : null;
+}
+
 export function ensureWindowsLongPaths({ platform = process.platform, run = spawnSync } = {}) {
   if (platform !== "win32") return;
   const reg = windowsSystemExecutable("reg.exe");
   const options = { encoding: "utf8", timeout: 180_000, windowsHide: true };
-  const query = () => run(reg, ["query", WINDOWS_LONG_PATHS_KEY, "/v", "LongPathsEnabled"], options);
-  const current = query();
-  if (current.status === 0 && windowsLongPathsEnabled(current.stdout)) return;
+  const read = () => {
+    const result = run(reg, ["query", WINDOWS_LONG_PATHS_KEY, "/v", "LongPathsEnabled"], options);
+    if (!windowsProgramUnavailable(result)) return result.status === 0 && windowsLongPathsEnabled(result.stdout);
+    return windowsLongPathsByPowerShell(run, options);
+  };
+  const current = read();
+  if (current === true) return;
+  // Nothing here may read the setting, so nothing here could change it either. Refusing the
+  // install would leave no way forward on such a machine; a path that is too long still fails
+  // later with its own error.
+  if (current === null) return;
   const added = run(reg, ["add", WINDOWS_LONG_PATHS_KEY, "/v", "LongPathsEnabled", "/t", "REG_DWORD", "/d", "1", "/f"], options);
-  if (added.status === 0) return;
+  if (!windowsProgramUnavailable(added) && added.status === 0) return;
   const powershell = windowsSystemExecutable("WindowsPowerShell", "v1.0", "powershell.exe");
   const elevated = run(powershell, ["-NoProfile", "-STA", "-Command", windowsLongPathsElevationScript(reg)], { ...options, timeout: 300_000 });
-  const confirmed = elevated.status === 0 ? query() : null;
-  if (confirmed?.status === 0 && windowsLongPathsEnabled(confirmed.stdout)) return;
+  if (!windowsProgramUnavailable(elevated) && elevated.status === 0 && read() === true) return;
+  if (windowsProgramUnavailable(added)) {
+    throw new BootstrapError(
+      "windows_long_paths_blocked",
+      `Windows long path support is off and this process was not allowed to start reg.exe; run once as administrator: ${WINDOWS_LONG_PATHS_MANUAL_COMMAND}`,
+    );
+  }
   throw new BootstrapError(
     "windows_long_paths_denied",
     "Windows long path support could not be enabled; approve the administrator prompt for LongPathsEnabled",
@@ -975,7 +1003,7 @@ function exactKeys(value, required, code) {
   const actual = Object.keys(value).sort();
   const expected = [...required].sort();
   if (actual.length !== expected.length || actual.some((key, index) => key !== expected[index])) {
-    fail(code, "object fields differ from the signed contract");
+    fail(code, "object fields differ from the contract");
   }
   return value;
 }
@@ -1005,8 +1033,12 @@ function currentTarget() {
   return { os, arch: architecture, osVersion: hostRelease(), glibc };
 }
 
-export function validateManifest(value, trustedKeys, { enforcePlatform = true } = {}) {
-  const envelope = exactKeys(value, ["runtime_id", "payload", "signatures"], "manifest_invalid");
+export function hasLegacySignatureField(manifest) {
+  return manifest !== null && typeof manifest === "object" && Object.hasOwn(manifest, "signatures");
+}
+
+export function validateManifest(value, { enforcePlatform = true } = {}) {
+  const envelope = exactKeys(value, hasLegacySignatureField(value) ? ["runtime_id", "payload", "signatures"] : ["runtime_id", "payload"], "manifest_invalid");
   const payload = exactKeys(
     envelope.payload,
     [
@@ -1076,85 +1108,7 @@ export function validateManifest(value, trustedKeys, { enforcePlatform = true } 
   validateRelativePath(python.executable, target.os);
   const pythonEntry = payload.files.find((entry) => entry.path === python.executable);
   if (!pythonEntry?.executable) fail("python_identity_invalid", "bundled Python executable is missing");
-  if (trustedKeys === null) return envelope;
-  if (!Array.isArray(envelope.signatures) || envelope.signatures.length < 1) fail("signature_missing", "Runtime manifest has no signature");
-  const preimage = Buffer.concat([MANIFEST_DOMAIN, canonicalBytes(payload)]);
-  let foundTrusted = false;
-  for (const item of envelope.signatures) {
-    exactKeys(item, ["algorithm", "key_id", "signature_base64"], "signature_invalid");
-    const rawKey = trustedKeys.get(item.key_id);
-    if (!rawKey) continue;
-    foundTrusted = true;
-    if (item.algorithm !== "ed25519") continue;
-    const signature = strictBase64(item.signature_base64, 64, "signature_invalid");
-    const key = createPublicKey({ key: Buffer.concat([SPKI_ED25519_PREFIX, rawKey]), format: "der", type: "spki" });
-    if (verifySignature(null, preimage, key, signature)) return envelope;
-  }
-  if (!foundTrusted) fail("untrusted_key", "Runtime manifest has no trusted signer");
-  fail("signature_invalid", "Runtime manifest signature is invalid");
-}
-
-export function validateChannel(value, trustedKeys, channelUrl, {
-  enforcePlatform = true,
-  requestedChannel = null,
-  runtimePin = null,
-  pluginVersion = null,
-} = {}) {
-  const envelope = exactKeys(value, ["channel_id", "payload", "signatures"], "channel_invalid");
-  const payload = exactKeys(envelope.payload, ["schema", "version", "channel", "published_at", "targets"], "channel_payload_invalid");
-  if (payload.schema !== "algorover-runtime-channel-v1" || payload.version !== 1) fail("channel_version_unsupported", "Runtime channel version is unsupported");
-  if (!["local", "production"].includes(payload.channel) || (requestedChannel !== null && payload.channel !== requestedChannel)) fail("channel_mismatch", "Runtime channel differs from the configured environment");
-  if (typeof payload.published_at !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/u.test(payload.published_at)) fail("channel_invalid", "Runtime channel publication time is invalid");
-  if (envelope.channel_id !== sha256(canonicalBytes(payload))) fail("channel_identity_invalid", "Runtime channel ID differs from canonical payload");
-  verifyEnvelopeSignatures(envelope.signatures, trustedKeys, Buffer.concat([CHANNEL_DOMAIN, canonicalBytes(payload)]), "Channel");
-  if (!Array.isArray(payload.targets) || payload.targets.length < 1 || payload.targets.length > 64) fail("channel_targets_invalid", "Runtime channel targets are invalid");
-  const host = enforcePlatform ? currentTarget() : null;
-  let selected = null;
-  const identities = new Set();
-  for (const raw of payload.targets) {
-    const target = exactKeys(raw, ["os", "arch", "runtime_id", "manifest_url", "archive_url", "archive_size", "archive_sha256", "minimum_bootstrap_version", "minimum_plugin_version", "minimum_contract_version", "capabilities", "previous_runtime_id", "fallback_runtime_id", "revoked", "disabled", "signing_key_id"], "channel_target_invalid");
-    if (!isDigest(target.runtime_id) || !Number.isSafeInteger(target.archive_size) || target.archive_size < 1 || !isDigest(target.archive_sha256)) fail("channel_target_invalid", "Runtime channel artifact identity is invalid");
-    if (identities.has(`${target.os}/${target.arch}/${target.runtime_id}`)) fail("channel_target_invalid", "Runtime channel target is duplicated");
-    identities.add(`${target.os}/${target.arch}/${target.runtime_id}`);
-    for (const name of ["minimum_bootstrap_version", "minimum_plugin_version", "minimum_contract_version"]) if (!isSemver(target[name])) fail("channel_target_invalid", "Runtime channel compatibility version is invalid");
-    if ((target.previous_runtime_id !== null && !isDigest(target.previous_runtime_id)) || (target.fallback_runtime_id !== null && !isDigest(target.fallback_runtime_id)) || typeof target.revoked !== "boolean" || typeof target.disabled !== "boolean" || typeof target.signing_key_id !== "string" || target.signing_key_id.length < 1) fail("channel_target_invalid", "Runtime channel recovery metadata is invalid");
-    validateArtifactUrl(channelUrl, target.manifest_url);
-    validateArtifactUrl(channelUrl, target.archive_url);
-    if ((host === null || (target.os === host.os && target.arch === host.arch)) && (runtimePin === null || target.runtime_id === runtimePin)) {
-      if (selected !== null) fail("channel_target_ambiguous", "Runtime channel selected more than one target");
-      selected = target;
-    }
-  }
-  if (selected === null) fail(runtimePin === null ? "platform_unsupported" : "runtime_pin_unavailable", "Runtime channel has no matching target");
-  if (selected.revoked || selected.disabled) fail("runtime_revoked", "selected Runtime is disabled or revoked");
-  if (compareSemver(BOOTSTRAP_COMPATIBILITY_VERSION, selected.minimum_bootstrap_version) < 0) fail("bootstrap_incompatible", "bootstrap is older than the selected Runtime requires");
-  if (compareSemver(SUPPORTED_CONTRACT_VERSION, selected.minimum_contract_version) < 0) fail("contract_incompatible", "Runtime contract is newer than this bootstrap supports");
-  if (pluginVersion !== null && compareSemver(pluginVersion, selected.minimum_plugin_version) < 0) fail("plugin_incompatible", "plugin is older than the selected Runtime requires");
-  return { envelope, target: selected };
-}
-
-function verifyEnvelopeSignatures(signatures, trustedKeys, preimage, label) {
-  if (!Array.isArray(signatures) || signatures.length < 1) fail("signature_missing", `${label} has no signature`);
-  let foundTrusted = false;
-  for (const item of signatures) {
-    exactKeys(item, ["algorithm", "key_id", "signature_base64"], "signature_invalid");
-    const rawKey = trustedKeys.get(item.key_id);
-    if (!rawKey) continue;
-    foundTrusted = true;
-    if (item.algorithm !== "ed25519") continue;
-    const signature = strictBase64(item.signature_base64, 64, "signature_invalid");
-    const key = createPublicKey({ key: Buffer.concat([SPKI_ED25519_PREFIX, rawKey]), format: "der", type: "spki" });
-    if (verifySignature(null, preimage, key, signature)) return item.key_id;
-  }
-  if (!foundTrusted) fail("untrusted_key", `${label} has no trusted signer`);
-  fail("signature_invalid", `${label} signature is invalid`);
-}
-
-function validateArtifactUrl(channelUrl, value) {
-  let channel;
-  let artifact;
-  try { channel = new URL(channelUrl); artifact = new URL(value); } catch { fail("download_url_invalid", "Runtime channel contains an invalid artifact URL"); }
-  if (channel.protocol !== "https:" || artifact.protocol !== "https:" || channel.username || channel.password || artifact.username || artifact.password || channel.origin !== artifact.origin) fail("download_url_invalid", "Runtime channel artifacts must use credential-free HTTPS on the channel origin");
+  return envelope;
 }
 
 function validateFunctionalUrl(value) {
@@ -1166,7 +1120,7 @@ function validateFunctionalUrl(value) {
 
 export function validateFunctionalChannel(value, channelUrl, { enforcePlatform = true, expectedProduct = null, expectedProductVersion = null } = {}) {
   const channel = exactKeys(value, ["schema", "product", "channel", "bootstrap", "targets"], "channel_invalid");
-  if (channel.schema !== "algorover-channel-v1" || !["live", "research"].includes(channel.product) || !["local", "production"].includes(channel.channel)) fail("channel_invalid", "functional Runtime channel is invalid");
+  if (channel.schema !== "algorover-channel-v1" || channel.product !== "live" || !["local", "production"].includes(channel.channel)) fail("channel_invalid", "functional Runtime channel is invalid");
   if (expectedProduct !== null && channel.product !== expectedProduct) fail("runtime_product_incompatible", "plugin selected another product Runtime channel");
   const bootstrap = exactKeys(channel.bootstrap, ["version", "url", "size", "sha256"], "channel_invalid");
   if (typeof bootstrap.version !== "string" || !Number.isSafeInteger(bootstrap.size) || bootstrap.size < 1 || !isDigest(bootstrap.sha256)) fail("channel_invalid", "Bootstrap artifact is invalid");
@@ -1194,7 +1148,7 @@ export function validateFunctionalChannel(value, channelUrl, { enforcePlatform =
 
 function manifestProduct(manifest) {
   const profiles = manifest?.payload?.profiles;
-  if (!Array.isArray(profiles) || profiles.length !== 1 || !["live", "research"].includes(profiles[0])) fail("runtime_product_incompatible", "Runtime must contain exactly one product profile");
+  if (!Array.isArray(profiles) || profiles.length !== 1 || profiles[0] !== "live") fail("runtime_product_incompatible", "Runtime must contain exactly one product profile");
   return profiles[0];
 }
 
@@ -1219,13 +1173,6 @@ function compareNumericVersion(left, right) {
 
 function isDigest(value) {
   return typeof value === "string" && /^sha256:[0-9a-f]{64}$/u.test(value);
-}
-
-function strictBase64(value, length, code) {
-  if (typeof value !== "string" || !/^[A-Za-z0-9+/]*={0,2}$/u.test(value) || value.length % 4 !== 0) fail(code, "base64 value is invalid");
-  const decoded = Buffer.from(value, "base64");
-  if (decoded.length !== length || decoded.toString("base64") !== value) fail(code, "base64 value has the wrong length or encoding");
-  return decoded;
 }
 
 async function fileDigest(path) {
@@ -1333,6 +1280,7 @@ async function extractZip(archivePath, destination, manifest) {
   const expected = new Map(manifest.payload.files.map((entry) => [entry.path, entry]));
   const entries = parseZipEntries(archivePath, expected);
   mkdirSync(destination, { recursive: false, mode: 0o700 });
+  const directories = new Set([destination]);
   const archiveDescriptor = openSync(archivePath, "r");
   try {
     for (const entry of entries) {
@@ -1347,32 +1295,59 @@ async function extractZip(archivePath, destination, manifest) {
       const dataStart = entry.localOffset + 30 + nameLength + extraLength;
       const destinationPath = safeDestination(destination, entry.name);
       mkdirSync(dirname(destinationPath), { recursive: true, mode: 0o700 });
+      for (let directory = dirname(destinationPath); directory.startsWith(destination) && !directories.has(directory); directory = dirname(directory)) directories.add(directory);
       const expectedEntry = expected.get(entry.name);
       let written = 0;
       const digest = createHash("sha256");
       const meter = new Transform({
         transform(chunk, _encoding, callback) {
           written += chunk.length;
-          if (written > expectedEntry.size) return callback(new BootstrapError("archive_file_size_mismatch", "Runtime ZIP member expands beyond its signed size"));
+          if (written > expectedEntry.size) return callback(new BootstrapError("archive_file_size_mismatch", "Runtime ZIP member expands beyond its manifest size"));
           digest.update(chunk);
           callback(null, chunk);
         },
       });
-      const output = createWriteStream(destinationPath, { flags: "wx", mode: expectedEntry.executable ? 0o755 : 0o644 });
-      if (entry.compressedSize === 0) {
-        output.end();
-        await new Promise((accept, reject) => { output.on("close", accept); output.on("error", reject); });
-      } else {
-        const input = createReadStream(archivePath, { start: dataStart, end: dataStart + entry.compressedSize - 1 });
-        await (entry.method === 8 ? pipeline(input, createInflateRaw(), meter, output) : pipeline(input, meter, output));
+      // The file is flushed before it counts as installed: without that a power loss soon
+      // after installation can leave a file of the right size with other content, which the
+      // size-only check of an ordinary start cannot see.
+      const descriptor = openSync(destinationPath, "wx", expectedEntry.executable ? 0o755 : 0o644);
+      try {
+        if (entry.compressedSize !== 0) {
+          const input = createReadStream(archivePath, { start: dataStart, end: dataStart + entry.compressedSize - 1 });
+          const output = new Writable({ write(chunk, _encoding, callback) {
+            try {
+              for (let offset = 0; offset < chunk.length;) offset += writeSync(descriptor, chunk, offset);
+              callback();
+            } catch (error) { callback(error); }
+          } });
+          await (entry.method === 8 ? pipeline(input, createInflateRaw(), meter, output) : pipeline(input, meter, output));
+        }
+        flushDescriptor(descriptor);
+      } finally {
+        closeSync(descriptor);
       }
       if (written !== expectedEntry.size || written !== entry.uncompressedSize || `sha256:${digest.digest("hex")}` !== expectedEntry.sha256) {
-        fail("archive_file_digest_mismatch", "Runtime ZIP member differs from its signed identity");
+        fail("archive_file_digest_mismatch", "Runtime ZIP member differs from its manifest identity");
       }
       if (process.platform !== "win32") chmodSync(destinationPath, expectedEntry.executable ? 0o755 : 0o644);
     }
+    for (const directory of directories) flushDirectory(directory);
   } finally {
     closeSync(archiveDescriptor);
+  }
+}
+
+function flushDescriptor(descriptor) {
+  try { fsyncSync(descriptor); } catch (error) {
+    if (!["EINVAL", "ENOTSUP", "ENOSYS"].includes(error?.code)) throw error;
+  }
+}
+
+function flushDirectory(path) {
+  if (process.platform === "win32") return;
+  let descriptor;
+  try { descriptor = openSync(path, "r"); fsyncSync(descriptor); } catch { /* best effort */ } finally {
+    if (descriptor !== undefined) closeSync(descriptor);
   }
 }
 
@@ -1383,7 +1358,7 @@ function safeDestination(root, relative) {
   return destination;
 }
 
-async function verifyTree(root, manifest) {
+async function verifyTree(root, manifest, { content = true } = {}) {
   for (const entry of manifest.payload.files) {
     const path = safeDestination(root, entry.path);
     let metadata;
@@ -1399,7 +1374,7 @@ async function verifyTree(root, manifest) {
       if (error instanceof BootstrapError) throw error;
       fail("runtime_file_missing", "installed Runtime file is missing");
     }
-    if (!metadata.isFile() || metadata.size !== entry.size || await fileDigest(path) !== entry.sha256) fail("runtime_file_digest_mismatch", "installed Runtime file differs");
+    if (!metadata.isFile() || metadata.size !== entry.size || (content && await fileDigest(path) !== entry.sha256)) fail("runtime_file_digest_mismatch", "installed Runtime file differs");
   }
 }
 
@@ -1407,9 +1382,16 @@ function atomicJson(path, value, mode = 0o600) {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const temporary = join(dirname(path), `.${basename(path)}.${randomUUID()}.tmp`);
   try {
-    writeFileSync(temporary, `${canonical(value)}\n`, { flag: "wx", mode });
+    const descriptor = openSync(temporary, "wx", mode);
+    try {
+      writeSync(descriptor, `${canonical(value)}\n`);
+      flushDescriptor(descriptor);
+    } finally {
+      closeSync(descriptor);
+    }
     renameSync(temporary, path);
     if (process.platform !== "win32") chmodSync(path, mode);
+    flushDirectory(dirname(path));
   } finally {
     rmSync(temporary, { force: true });
   }
@@ -1431,31 +1413,24 @@ function releaseRoot(stateRoot, runtimeId) {
   return join(stateRoot, "releases", runtimeDirectory(runtimeId));
 }
 
-// WP-098：尚未迁移的 64 字符目录仍可查询、启动、停止和修复；新安装只写入短目录。
-// 升级后的旧目录由 gc 在解释器退出后清理。受支持版本全部采用短目录后删除旧格式读取。
+// 64-character directories that have not been migrated can still be queried, started, stopped and repaired; new installs write only short directories.
+// After an upgrade, gc removes the old directory once the interpreter has exited. Delete the old-format read once every supported version uses short directories.
 const LEGACY_RELEASE_DIRECTORY = /^[0-9a-f]{64}$/u;
 
 function legacyReleaseRoot(stateRoot, runtimeId) {
   return join(stateRoot, "releases", runtimeId.slice("sha256:".length));
 }
 
-// 新目录存在时必须验证它；只有尚未建立新目录的安装才读取旧目录。
 function installedReleaseRoot(stateRoot, runtimeId) {
   const current = releaseRoot(stateRoot, runtimeId);
   const legacy = legacyReleaseRoot(stateRoot, runtimeId);
   return !existsSync(current) && existsSync(legacy) ? legacy : current;
 }
 
-/** Whether the release directory ``name`` (current or legacy form) is the one for ``runtimeId``. */
 function releaseDirectoryHolds(name, runtimeId) {
   return RELEASE_DIRECTORY.test(name) ? runtimeDirectory(runtimeId) === name : `sha256:${name}` === runtimeId;
 }
 
-/**
- * Refuse a release directory that already holds another Runtime: two IDs sharing a 16-digit
- * prefix must never replace or reuse each other's files. A directory without a readable
- * manifest is left to the caller's own verification.
- */
 function requireReleaseSlot(root, runtimeId) {
   let installed;
   try { installed = JSON.parse(readFileSync(join(root, "RUNTIME.json"), "utf8"))?.runtime_id; } catch { return; }
@@ -1549,7 +1524,7 @@ function directoryBytes(root) {
   return total;
 }
 
-// -- v1 trading state (v2/11 section 5, v2/13 section 4; D46) ------------------------------
+// -- v1 trading state (design/11 section 5, design/13 section 4; D46) ------------------------------
 const LEGACY_MAINTENANCE = "/algorover/runtime_maintenance.py";
 const LEGACY_JOBS = "runtime-live-process-jobs";
 
@@ -1560,7 +1535,6 @@ function readSmallJson(path) {
   } catch { return null; }
 }
 
-/** Whether v1 trading state that has not been handed over still records unfinished tasks. */
 export function legacyTradingStatePresent(liveStateRoot) {
   const root = join(liveStateRoot, LEGACY_JOBS);
   if (!existsSync(root)) return false;
@@ -1569,14 +1543,12 @@ export function legacyTradingStatePresent(liveStateRoot) {
     && !["succeeded", "completed", "failed", "cancelled"].includes(readSmallJson(join(root, name))?.state));
 }
 
-/** v1 trading tasks, asked from the old Runtime's own maintenance entry. */
 async function legacyTradingJobs(old, liveStateRoot, operation = "inspect", options = {}) {
   if (old === null || !old.manifest.payload.files.some((file) => file.path.endsWith(LEGACY_MAINTENANCE)) || !existsSync(join(liveStateRoot, LEGACY_JOBS)))
     return { jobs: [], pinned_runtime_ids: [] };
   return runLiveMaintenance({ python: old.python, liveStateRoot, runtimeId: old.manifest.runtime_id, operation, env: cleanHostEnvironment(), ...options });
 }
 
-/** Move v1 trading state into ``tradingd/legacy/<time>/`` after its processes are gone. */
 export function archiveLegacyTradingState(liveStateRoot, now = new Date()) {
   const stamp = now.toISOString().replaceAll(/[-:]/gu, "").replace(/\.\d+Z$/u, "Z");
   const archive = join(liveStateRoot, "tradingd", "legacy", stamp);
@@ -1628,7 +1600,7 @@ function removeGeneratedFilesystemMetadata(root, errorCode) {
 function cleanupManifest(entry) {
   let manifest;
   try {
-    manifest = validateManifest(JSON.parse(readFileSync(join(entry.path, "RUNTIME.json"), "utf8")), null, { enforcePlatform: false });
+    manifest = validateManifest(JSON.parse(readFileSync(join(entry.path, "RUNTIME.json"), "utf8")), { enforcePlatform: false });
   } catch (error) {
     if (error instanceof BootstrapError && error.code === "runtime_identity_invalid") return null;
     throw error;
@@ -1645,7 +1617,6 @@ export async function garbageCollect({ stateRoot, pluginStateRoot = null, maximu
     removeGeneratedFilesystemMetadata(releases, "runtime_release_root_invalid");
     const pointer = readPointer(join(stateRoot, "current.json"));
     const releaseEntries = readdirSync(releases, { withFileTypes: true });
-    // An install candidate left by an interrupted install (installRuntime holds the same lock).
     const candidate = (name) => name.startsWith(".c-") || name.startsWith(".candidate-");
     for (const entry of releaseEntries.filter((item) => candidate(item.name))) {
       const path = join(releases, entry.name);
@@ -1711,12 +1682,10 @@ function garbageCollectPluginStages(pluginStateRoot) {
   if (lstatSync(stages).isSymbolicLink() || !lstatSync(stages).isDirectory()) fail("plugin_state_invalid", "plugin stages root is invalid");
   removeGeneratedFilesystemMetadata(stages, "plugin_state_invalid");
   const keep = new Set();
-  for (const profile of ["research", "live"]) {
-    try {
-      const value = JSON.parse(readFileSync(join(pluginStateRoot, `current-${profile}.json`), "utf8"));
-      for (const key of ["current_stage_id", "previous_stage_id"]) if (isDigest(value[key])) keep.add(value[key].slice(7));
-    } catch { /* a missing profile pointer protects nothing */ }
-  }
+  try {
+    const value = JSON.parse(readFileSync(join(pluginStateRoot, "current-live.json"), "utf8"));
+    for (const key of ["current_stage_id", "previous_stage_id"]) if (isDigest(value[key])) keep.add(value[key].slice(7));
+  } catch { /* a missing profile pointer protects nothing */ }
   const removed = [];
   for (const entry of readdirSync(stages, { withFileTypes: true })) {
     const path = join(stages, entry.name);
@@ -1739,7 +1708,7 @@ function rotateHostLog(logPath, maximumBytes = 10 * 1024 * 1024, retainedFiles =
   renameSync(logPath, `${logPath}.1`);
 }
 
-async function recoverRepairBackups(releases, trustedKeys = null, enforcePlatform = true) {
+async function recoverRepairBackups(releases, enforcePlatform = true) {
   for (const entry of readdirSync(releases, { withFileTypes: true })) {
     if (!entry.name.startsWith(".repair-")) continue;
     const name = entry.name.slice(".repair-".length);
@@ -1749,7 +1718,7 @@ async function recoverRepairBackups(releases, trustedKeys = null, enforcePlatfor
     if (!existsSync(final)) {
       renameSync(backup, final);
     } else {
-      const manifest = validateManifest(JSON.parse(readFileSync(join(final, "RUNTIME.json"), "utf8")), trustedKeys, { enforcePlatform });
+      const manifest = validateManifest(JSON.parse(readFileSync(join(final, "RUNTIME.json"), "utf8")), { enforcePlatform });
       if (!releaseDirectoryHolds(name, manifest.runtime_id)) fail("runtime_identity_invalid", "Runtime repair recovery identity differs");
       await verifyTree(final, manifest);
       rmSync(backup, { recursive: true, force: true });
@@ -1757,20 +1726,20 @@ async function recoverRepairBackups(releases, trustedKeys = null, enforcePlatfor
   }
 }
 
-export async function installRuntime({ archivePath, manifestPath, stateRoot, trustedKeys, enforcePlatform = true, probe = probeRuntime, beforeActivate = null, repair = false, activate = true }) {
+export async function installRuntime({ archivePath, manifestPath, stateRoot, enforcePlatform = true, probe = probeRuntime, beforeActivate = null, repair = false, activate = true }) {
   const manifestBytes = readFileSync(manifestPath);
   if (manifestBytes.length < 2 || manifestBytes.length > MAX_MANIFEST_BYTES) fail("manifest_size_invalid", "Runtime manifest size is invalid");
   let parsed;
   try { parsed = JSON.parse(manifestBytes.toString("utf8")); } catch { fail("manifest_json_invalid", "Runtime manifest is not strict JSON"); }
-  const manifest = validateManifest(parsed, trustedKeys, { enforcePlatform });
+  const manifest = validateManifest(parsed, { enforcePlatform });
   const archiveMetadata = statSync(archivePath);
   if (!archiveMetadata.isFile() || archiveMetadata.size !== manifest.payload.archive_size || await fileDigest(archivePath) !== manifest.payload.archive_sha256) {
-    fail("archive_digest_mismatch", "Runtime archive differs from the signed manifest");
+    fail("archive_digest_mismatch", "Runtime archive differs from the manifest");
   }
   return withInstallLock(stateRoot, async () => {
     const releases = join(stateRoot, "releases");
     mkdirSync(releases, { recursive: true, mode: 0o700 });
-    await recoverRepairBackups(releases, trustedKeys, enforcePlatform);
+    await recoverRepairBackups(releases, enforcePlatform);
     const final = installedReleaseRoot(stateRoot, manifest.runtime_id);
     validateWindowsReleasePathBudget(final, manifest);
     requireReleaseSlot(final, manifest.runtime_id);
@@ -1783,7 +1752,7 @@ export async function installRuntime({ archivePath, manifestPath, stateRoot, tru
       const currentPath = join(installedReleaseRoot(stateRoot, previous.current_runtime_id), "RUNTIME.json");
       let current;
       try {
-        current = validateManifest(JSON.parse(readFileSync(currentPath, "utf8")), trustedKeys, { enforcePlatform });
+        current = validateManifest(JSON.parse(readFileSync(currentPath, "utf8")), { enforcePlatform });
       } catch (error) {
         if (error instanceof BootstrapError) throw error;
         fail("runtime_identity_invalid", "installed Runtime manifest is invalid");
@@ -1803,8 +1772,8 @@ export async function installRuntime({ archivePath, manifestPath, stateRoot, tru
       // rename, and the path budget above covers both.
       const candidate = join(releases, `.c-${randomBytes(32).toString("hex").slice(0, basename(final).length - ".c-".length)}`);
       try {
+        // extractZip hashed every file as it wrote it, and the probe hashes the tree again.
         await extractZip(archivePath, candidate, manifest);
-        await verifyTree(candidate, manifest);
         atomicJson(join(candidate, "RUNTIME.json"), manifest);
         await probe(candidate, manifest, stateRoot);
         if (beforeActivate !== null) await beforeActivate(manifest);
@@ -1816,6 +1785,7 @@ export async function installRuntime({ archivePath, manifestPath, stateRoot, tru
           throw error;
         }
         activated = true;
+        flushDirectory(releases);
         if (replacing) rmSync(backup, { recursive: true, force: true });
       } catch (error) {
         if (error?.code === "ENOSPC") fail("disk_full", "Runtime installation stopped because disk space is exhausted");
@@ -1852,14 +1822,11 @@ export async function prepareBoundRuntime({ home, stateRoot, channelUrl, product
           && existsSync(join(stateRoot, "current.json")) && readPointer(join(stateRoot, "current.json")).current_runtime_id === id;
         if (repair && cacheRoot === stateRoot && !resumeCurrent) continue;
         try {
-          const cached = await runtimeById(cacheRoot, id, null, { allowLegacy: resumeCurrent });
+          // Hashed in full: this copy is about to replace the running release, possibly days
+          // and a restart after it was prepared. A damaged copy is downloaded again below.
+          const cached = await runtimeById(cacheRoot, id, { allowLegacy: resumeCurrent, content: true });
           if (manifestProduct(cached.manifest) === product && cached.manifest.payload.release_version === version) {
-            try {
-              await verifyTree(cached.root, cached.manifest);
-              return { runtimeRoot: cached.root, manifest: cached.manifest, reused: true };
-            } catch (error) {
-              if (error?.code !== "runtime_file_missing" && error?.code !== "runtime_file_digest_mismatch") throw error;
-            }
+            return { runtimeRoot: cached.root, manifest: cached.manifest, reused: true };
           }
         } catch (error) {
           if (error?.code === "EACCES" || error?.code === "EPERM") throw error;
@@ -1869,12 +1836,12 @@ export async function prepareBoundRuntime({ home, stateRoot, channelUrl, product
   }
   try {
     await download(new URL("RUNTIME.json", base).href, manifestPath, MAX_MANIFEST_BYTES);
-    const manifest = validateManifest(JSON.parse(readFileSync(manifestPath, "utf8")), null);
+    const manifest = validateManifest(JSON.parse(readFileSync(manifestPath, "utf8")));
     if (manifestProduct(manifest) !== product || manifest.payload.release_version !== version || !runtimeIds.includes(manifest.runtime_id)) fail("runtime_identity_incompatible", "Fixed release identity differs");
     // Checked again by installRuntime; here it spares a Runtime download that cannot install.
     validateWindowsReleasePathBudget(installedReleaseRoot(join(stateRoot, "prepared"), manifest.runtime_id), manifest);
     await download(archiveUrl, archivePath, manifest.payload.archive_size, RUNTIME_DOWNLOAD_TIMEOUT_MS, { resume: true, attempts: ARCHIVE_DOWNLOAD_ATTEMPTS, onProgress });
-    return await installRuntime({ archivePath, manifestPath, stateRoot: join(stateRoot, "prepared"), trustedKeys: null, repair, activate: false });
+    return await installRuntime({ archivePath, manifestPath, stateRoot: join(stateRoot, "prepared"), repair, activate: false });
   } catch (error) {
     keepPartial = retryableDownload(error);
     throw error;
@@ -1906,26 +1873,19 @@ function switchResult(transaction, state) {
     choices: ["defer", "stop_and_continue"] };
 }
 
-/** The upgrade's readiness gate: release the trading hold once every engine migrated (D45). */
-export async function resumeTradingAfterUpgrade(home, product, control = tradingdCommand) {
-  if (product !== "live") return null;
+export async function resumeTradingAfterUpgrade(home, control = tradingdCommand) {
   const result = await control(home, ["--resume-after-upgrade", "--wait", "300"], 330_000);
-  // 包括已提交后的续做：只有交易监督进程明确确认就绪才能把 lifecycle 标为 ready。
+  // Also covers continuing after the commit: lifecycle is marked ready only when the trading supervisor explicitly confirms it is ready.
   if (!["resumed", "not_held"].includes(result?.result))
     fail("upgrade_trading_not_ready", `Trading stays paused: ${result?.error?.code ?? "engines not ready"}`);
   return result.result;
 }
 
-/**
- * After the commit point: start the trading service and the Host from the new Runtime,
- * pass the readiness gate and finish (v2/11 section 3 steps 6-8). Failures stay on the
- * new version; the next start repeats these steps.
- */
-async function completeSwitch({ transaction, runtime, home, stateRoot, pluginStateRoot, liveStateRoot, researchStateRoot, product, marketplaceOrigin, environmentName, hostPort }) {
+async function completeSwitch({ transaction, runtime, home, stateRoot, pluginStateRoot, liveStateRoot, marketplaceOrigin, environmentName, hostPort }) {
   transaction.advance("start", { cutover_started: true });
-  const started = await startHost({ home, stateRoot, pluginStateRoot, liveStateRoot, researchStateRoot, trustedKeys: null, trustedKeyArguments: [],
+  const started = await startHost({ home, stateRoot, pluginStateRoot, liveStateRoot,
     marketplaceOrigin, environmentName, hostPort, selectedRuntime: runtime });
-  const trading = await resumeTradingAfterUpgrade(home, product);
+  const trading = await resumeTradingAfterUpgrade(home);
   transaction.advance("ready", { blockers: [], last_error: null });
   try {
     await garbageCollect({ stateRoot, pluginStateRoot, maximumReleases: 1 });
@@ -1948,7 +1908,7 @@ export function previousRuntime(stateRoot, transaction, previousId, product) {
   if (!manifestPath) return null;
   let manifest;
   try {
-    manifest = validateManifest(JSON.parse(readFileSync(manifestPath, "utf8")), null);
+    manifest = validateManifest(JSON.parse(readFileSync(manifestPath, "utf8")));
   } catch (error) {
     if (error instanceof BootstrapError && error.code === "runtime_identity_invalid") return null;
     throw error;
@@ -1957,10 +1917,6 @@ export function previousRuntime(stateRoot, transaction, previousId, product) {
   return { root, manifest, python: safeDestination(root, manifest.payload.python.executable) };
 }
 
-/**
- * Old Host processes by their command line (v1 Hosts also ran a worker and a Dashboard),
- * plus the Host's own process id as it reported it over the authenticated control channel.
- */
 function oldHostProcesses(old, identity) {
   const found = old === null ? [] : runtimeProcessesByRole({ python: old.python, roles: ["host", "worker", "dashboard"], birthOf: processBirth });
   const birth = identity ? processBirth(identity.pid) : null;
@@ -1968,7 +1924,7 @@ function oldHostProcesses(old, identity) {
   return found;
 }
 
-async function forwardUpgrade({ home, stateRoot, pluginStateRoot, liveStateRoot, researchStateRoot, product, environmentName, marketplaceOrigin, channelUrl, version, runtimeIds, repair, hostPort, choice = null }) {
+async function forwardUpgrade({ home, stateRoot, pluginStateRoot, liveStateRoot, product, environmentName, marketplaceOrigin, channelUrl, version, runtimeIds, repair, hostPort, choice = null }) {
   const previous = readLifecycleState(stateRoot);
   if (choice && (previous?.operation_id !== choice.operation_id || previous?.selection?.snapshot_digest !== choice.snapshot_digest
       || previous.target_version !== version || previous.selection.product !== product || previous.selection.environment !== environmentName
@@ -1981,7 +1937,7 @@ async function forwardUpgrade({ home, stateRoot, pluginStateRoot, liveStateRoot,
   }
   const transaction = new LifecycleTransaction(stateRoot, version, runtimeIds);
   let quiesced = false, oldRuntimeId = null;
-  const switchArguments = { home, stateRoot, pluginStateRoot, liveStateRoot, researchStateRoot, product, marketplaceOrigin, environmentName, hostPort };
+  const switchArguments = { home, stateRoot, pluginStateRoot, liveStateRoot, marketplaceOrigin, environmentName, hostPort };
   try {
     const resumeRuntimeId = previous?.cutover_started && previous.phase !== "ready"
       && previous.target_version === version && runtimeIds.includes(previous.target_runtime_id) ? previous.target_runtime_id : null;
@@ -1989,8 +1945,7 @@ async function forwardUpgrade({ home, stateRoot, pluginStateRoot, liveStateRoot,
       home, stateRoot, channelUrl, product, version, runtimeIds, repair, resumeRuntimeId,
       onProgress: (received, total) => transaction.advance("prepare", { download_received: received, download_total: total }),
     });
-    const productState = product === "live" ? liveStateRoot : researchStateRoot;
-    const stateMarker = join(productState, "runtime-state-format.json");
+    const stateMarker = join(liveStateRoot, "runtime-state-format.json");
     if (existsSync(stateMarker)) {
       const metadata = lstatSync(stateMarker);
       if (!metadata.isFile() || metadata.isSymbolicLink() || metadata.size > 4096) fail("product_state_invalid", "Product state format is invalid");
@@ -2002,7 +1957,7 @@ async function forwardUpgrade({ home, stateRoot, pluginStateRoot, liveStateRoot,
     try { pointer = readPointer(join(stateRoot, "current.json")); } catch { /* first installation */ }
     const shortFinal = releaseRoot(stateRoot, prepared.manifest.runtime_id);
     const legacyFinal = legacyReleaseRoot(stateRoot, prepared.manifest.runtime_id);
-    // 同 ID 修复保留原布局；旧 Host 仍按完整摘要查找目录，中断后也沿原目录恢复。
+    // A same-ID repair keeps the original layout; an old Host still looks the directory up by the full digest, and an interrupted repair also resumes in the original directory.
     const preserveLegacy = pointer?.current_runtime_id === prepared.manifest.runtime_id && !existsSync(shortFinal)
       && (existsSync(legacyFinal) || previous?.retired_directory?.startsWith(`${basename(legacyFinal)}-`));
     const final = preserveLegacy ? legacyFinal : shortFinal;
@@ -2022,14 +1977,14 @@ async function forwardUpgrade({ home, stateRoot, pluginStateRoot, liveStateRoot,
     const old = previousRuntime(stateRoot, transaction, previousId, product);
     // A same-ID repair replaces byte-identical files: running engines are unaffected and
     // the trading service keeps running; only the Host restarts.
-    const tradingAffected = product === "live" && previousId !== prepared.manifest.runtime_id;
+    const tradingAffected = previousId !== prepared.manifest.runtime_id;
     const inspect = async () => {
       const trading = tradingAffected ? await tradingdCommand(home, ["--status"]) : null;
-      // IPC 失联不等于没有交易；升级不得跳过工作确认后自动替换存活的服务。
+      // Losing IPC contact does not mean there is no trading; an upgrade must not skip the work check and automatically replace a live service.
       if (tradingAffected && !trading?.running && (serviceManager(home, product, environmentName).active("tradingd")
           || (old && runtimeProcessesByRole({ python: old.python, roles: ["tradingd", "engine"], birthOf: processBirth }).length)))
         fail("trading_engine_unresponsive", "Trading state is unknown; explicitly recover the trading service before upgrading");
-      const legacy = product === "live" ? await legacyTradingJobs(old, liveStateRoot) : { jobs: [] };
+      const legacy = await legacyTradingJobs(old, liveStateRoot);
       const running = legacy.jobs.filter((job) => job.runtime_in_use);
       const unverified = running.filter((job) => job.runtime_id !== previousId || job.process_evidence !== "running");
       if (legacy.truncated || unverified.length) {
@@ -2073,7 +2028,7 @@ async function forwardUpgrade({ home, stateRoot, pluginStateRoot, liveStateRoot,
     const remaining = oldHostProcesses(old, identity);
     if (remaining.length) await stopAuthorizedProcesses(remaining, { birthOf: processBirth });
     // The old Host (and a v1 Dashboard) read this state; move it only once they are gone.
-    if (product === "live" && old !== null && existsSync(join(liveStateRoot, LEGACY_JOBS))) archiveLegacyTradingState(liveStateRoot);
+    if (old !== null && existsSync(join(liveStateRoot, LEGACY_JOBS))) archiveLegacyTradingState(liveStateRoot);
     if (snapshot.trading?.running) {
       const drained = await tradingdCommand(home, ["--drain", "--hold-upgrade"], 180_000);
       if (drained?.result === "failed") fail("trading_service_drain_timeout", "The trading service did not drain");
@@ -2148,7 +2103,7 @@ async function probeRuntime(runtimeRoot, manifest, stateRoot) {
   mkdirSync(probeRoot, { recursive: true, mode: 0o700 });
   const script = [
     runtimeInventoryPreflightScript(),
-    "from algorover_runtime_host.contracts.runtime_manifest import RuntimeManifestEnvelope",
+    "from algorover_core.contracts.runtime_manifest import RuntimeManifestEnvelope",
     "from algorover_runtime_host.release import RuntimeArtifactVerifier,RuntimePlatform",
     "from algorover_runtime_host.release.probe import RuntimeProbe",
     "after_import=runtime_inventory()",
@@ -2206,10 +2161,6 @@ function retryableDownload(error) {
   return error instanceof BootstrapError && ["download_interrupted", "download_timeout", "channel_unavailable"].includes(error.code);
 }
 
-// A failed download keeps the Node fetch cause (ENOTFOUND, ECONNRESET, UND_ERR_CONNECT_TIMEOUT,
-// certificate codes), the step it failed in and whether Windows has a system proxy on, so the
-// user can be told DNS, blocked network, TLS interception and proxy-mode problems apart. The
-// error code itself stays channel_unavailable.
 function downloadStep(url) {
   let path = "";
   try { path = new URL(url).pathname; } catch { /* the step name is only a hint */ }
@@ -2358,7 +2309,7 @@ async function downloadOnce(parsed, destination, maximumBytes, signal, resume, r
     }
   }
   const declared = Number(response.headers.get("content-length"));
-  if (Number.isSafeInteger(declared) && declared > maximumBytes - existing) fail("download_size_invalid", "Runtime download exceeds its signed size");
+  if (Number.isSafeInteger(declared) && declared > maximumBytes - existing) fail("download_size_invalid", "Runtime download exceeds its declared size");
   const descriptor = openSync(destination, appending ? "a" : "wx", 0o600);
   let closed = false;
   const closeDestination = (sync) => {
@@ -2373,7 +2324,7 @@ async function downloadOnce(parsed, destination, maximumBytes, signal, resume, r
     transform(chunk, _encoding, callback) {
       written += chunk.length;
       if (written > maximumBytes) {
-        callback(new BootstrapError("download_size_invalid", "Runtime download exceeds its signed size"));
+        callback(new BootstrapError("download_size_invalid", "Runtime download exceeds its declared size"));
         return;
       }
       try {
@@ -2431,13 +2382,13 @@ export async function installFromFunctionalChannel({ home, stateRoot, channelUrl
       const base = new URL(`../releases/${expectedProductVersion}/${selected.target.os}-${selected.target.arch}/`, channelUrl);
       const pinnedManifestUrl = new URL("RUNTIME.json", base).href;
       await download(pinnedManifestUrl, manifestPath, MAX_MANIFEST_BYTES);
-      manifest = validateManifest(JSON.parse(readFileSync(manifestPath, "utf8")), null, { enforcePlatform });
+      manifest = validateManifest(JSON.parse(readFileSync(manifestPath, "utf8")), { enforcePlatform });
       if (manifest.payload.release_version !== expectedProductVersion) fail("runtime_version_incompatible", "immutable release version differs");
       selected.target = { ...selected.target, runtime_id: manifest.runtime_id, release_version: expectedProductVersion, manifest_url: pinnedManifestUrl, archive_url: new URL("runtime.zip", base).href, archive_size: manifest.payload.archive_size, archive_sha256: manifest.payload.archive_sha256 };
     }
     if (expectedRuntimeIds.length > 0 && !expectedRuntimeIds.includes(selected.target.runtime_id)) fail("runtime_identity_incompatible", "channel Runtime differs from plugin release binding");
     try {
-      const active = await activeRuntime(stateRoot, null);
+      const active = await activeRuntime(stateRoot);
       if (manifestProduct(active.manifest) !== expectedProduct) fail("runtime_product_incompatible", "installed Runtime belongs to another product");
       if (!repair && active.manifest.runtime_id === selected.target.runtime_id) {
         atomicJson(join(stateRoot, "channel.json"), { schema: "algorover-installed-channel-v1", channel: selected.channel.channel, runtime_id: active.manifest.runtime_id });
@@ -2446,14 +2397,14 @@ export async function installFromFunctionalChannel({ home, stateRoot, channelUrl
     } catch { /* a missing or invalid active Runtime is installed below */ }
     if (manifest === null) {
       await download(selected.target.manifest_url, manifestPath, MAX_MANIFEST_BYTES);
-      manifest = validateManifest(JSON.parse(readFileSync(manifestPath, "utf8")), null, { enforcePlatform });
+      manifest = validateManifest(JSON.parse(readFileSync(manifestPath, "utf8")), { enforcePlatform });
     }
     if (manifestProduct(manifest) !== expectedProduct) fail("runtime_product_incompatible", "Runtime manifest contains another product profile");
     if (manifest.runtime_id !== selected.target.runtime_id || manifest.payload.archive_size !== selected.target.archive_size || manifest.payload.archive_sha256 !== selected.target.archive_sha256) fail("channel_runtime_mismatch", "Runtime manifest differs from channel");
     validateWindowsReleasePathBudget(installedReleaseRoot(stateRoot, manifest.runtime_id), manifest);
     archivePath = resumableArchivePath(downloads, selected.target.archive_url);
     await download(selected.target.archive_url, archivePath, selected.target.archive_size, RUNTIME_DOWNLOAD_TIMEOUT_MS, { resume: true, attempts: ARCHIVE_DOWNLOAD_ATTEMPTS });
-    const installed = await installRuntime({ archivePath, manifestPath, stateRoot, trustedKeys: null, beforeActivate, enforcePlatform, probe, repair });
+    const installed = await installRuntime({ archivePath, manifestPath, stateRoot, beforeActivate, enforcePlatform, probe, repair });
     atomicJson(join(stateRoot, "channel.json"), { schema: "algorover-installed-channel-v1", channel: selected.channel.channel, runtime_id: installed.manifest.runtime_id });
     return installed;
   } catch (error) {
@@ -2466,58 +2417,16 @@ export async function installFromFunctionalChannel({ home, stateRoot, channelUrl
   }
 }
 
-export async function installFromChannel({ home, stateRoot, config, runtimePin = null, pluginVersion = null, enforcePlatform = true, probe = probeRuntime }) {
-  const downloads = join(home, "downloads");
-  mkdirSync(downloads, { recursive: true, mode: 0o700 });
-  const channelPath = join(downloads, `channel-${randomUUID()}.json`);
-  const manifestPath = join(downloads, `manifest-${randomUUID()}.json`);
-  let archivePath = null;
-  let keepPartial = false;
-  try {
-    await download(config.channel_url, channelPath, MAX_CHANNEL_BYTES);
-    const channel = validateChannel(JSON.parse(readFileSync(channelPath, "utf8")), config.keys, config.channel_url, {
-      requestedChannel: config.channel,
-      runtimePin,
-      pluginVersion,
-      enforcePlatform,
-    });
-    await download(channel.target.manifest_url, manifestPath, MAX_MANIFEST_BYTES);
-    const manifest = validateManifest(JSON.parse(readFileSync(manifestPath, "utf8")), config.keys, { enforcePlatform });
-    if (manifest.runtime_id !== channel.target.runtime_id || manifest.payload.archive_size !== channel.target.archive_size || manifest.payload.archive_sha256 !== channel.target.archive_sha256) fail("channel_runtime_mismatch", "Runtime manifest differs from the signed channel selection");
-    const selectedKey = config.keys.get(channel.target.signing_key_id);
-    if (selectedKey === undefined) fail("channel_runtime_signer_mismatch", "Runtime signer differs from the signed channel selection");
-    verifyEnvelopeSignatures(manifest.signatures, new Map([[channel.target.signing_key_id, selectedKey]]), Buffer.concat([MANIFEST_DOMAIN, canonicalBytes(manifest.payload)]), "Runtime manifest");
-    validateWindowsReleasePathBudget(installedReleaseRoot(stateRoot, manifest.runtime_id), manifest);
-    archivePath = resumableArchivePath(downloads, channel.target.archive_url);
-    await download(channel.target.archive_url, archivePath, channel.target.archive_size, RUNTIME_DOWNLOAD_TIMEOUT_MS, { resume: true, attempts: ARCHIVE_DOWNLOAD_ATTEMPTS });
-    const installed = await installRuntime({ archivePath, manifestPath, stateRoot, trustedKeys: config.keys, enforcePlatform, probe });
-    atomicJson(join(stateRoot, "channel.json"), {
-      schema: "algorover-installed-channel-v1",
-      channel: config.channel,
-      channel_id: channel.envelope.channel_id,
-      runtime_id: installed.manifest.runtime_id,
-    });
-    return installed;
-  } catch (error) {
-    keepPartial = retryableDownload(error);
-    throw error;
-  } finally {
-    rmSync(channelPath, { force: true });
-    rmSync(manifestPath, { force: true });
-    if (archivePath !== null && !keepPartial) rmSync(archivePath, { force: true });
-  }
-}
-
-async function activeRuntime(stateRoot, trustedKeys) {
+async function activeRuntime(stateRoot, { content = false } = {}) {
   const pointer = readPointer(join(stateRoot, "current.json"));
-  return runtimeById(stateRoot, pointer.current_runtime_id, trustedKeys);
+  return runtimeById(stateRoot, pointer.current_runtime_id, { content });
 }
 
-async function runtimeById(stateRoot, runtimeId, trustedKeys, { allowLegacy = true } = {}) {
+async function runtimeById(stateRoot, runtimeId, { allowLegacy = true, content = false } = {}) {
   const root = allowLegacy ? installedReleaseRoot(stateRoot, runtimeId) : releaseRoot(stateRoot, runtimeId);
-  const manifest = validateManifest(JSON.parse(readFileSync(join(root, "RUNTIME.json"), "utf8")), trustedKeys);
+  const manifest = validateManifest(JSON.parse(readFileSync(join(root, "RUNTIME.json"), "utf8")));
   if (manifest.runtime_id !== runtimeId) fail("runtime_identity_invalid", "Runtime directory and manifest differ");
-  await verifyTree(root, manifest);
+  await verifyTree(root, manifest, { content });
   return { root, manifest };
 }
 
@@ -2539,13 +2448,13 @@ export async function probeConnection(path, expectedRuntimeId) {
   } catch { return false; }
 }
 
-function validControlConnection(value, product = null) {
+function validControlConnection(value) {
   if (!value || !isDigest(value.runtime_id) || typeof value.bearer_token !== "string") return false;
   try {
     const endpoint = new URL(value.endpoint);
     return endpoint.protocol === "http:" && endpoint.hostname === "127.0.0.1" && Boolean(endpoint.port)
       && !endpoint.username && !endpoint.password && !endpoint.search && !endpoint.hash
-      && (product === null ? /^\/mcp\/(live|research)$/.test(endpoint.pathname) : endpoint.pathname === `/mcp/${product}`);
+      && endpoint.pathname === "/mcp/live";
   } catch { return false; }
 }
 
@@ -2560,7 +2469,7 @@ export async function stopHost(pluginStateRoot, runtimeId, product) {
     return false;
   }
   if (connection.runtime_id !== runtimeId) return false;
-  if (!validControlConnection(connection, product)) return false;
+  if (!validControlConnection(connection)) return false;
   const appToken = authority[`${product}_app`];
   if (typeof appToken !== "string" || appToken.length < 40) return false;
   let endpoint;
@@ -2591,24 +2500,22 @@ export async function stopHost(pluginStateRoot, runtimeId, product) {
   return false;
 }
 
-function hostArguments({ root, manifest, stateRoot, pluginStateRoot, liveStateRoot, researchStateRoot, trustedKeys, trustedKeyArguments, marketplaceOrigin, environmentName, hostPort, liveDashboardPort, researchDashboardPort }) {
-  const product = manifestProduct(manifest);
-  if (product === "live" && !marketplaceOrigin) fail("marketplace_origin_missing", "Live Runtime requires --marketplace-origin");
+export function hostArguments({ root, manifest, stateRoot, pluginStateRoot, liveStateRoot, marketplaceOrigin, environmentName, hostPort, liveDashboardPort }) {
+  manifestProduct(manifest);
+  if (!marketplaceOrigin) fail("marketplace_origin_missing", "Live Runtime requires --marketplace-origin");
   const values = [
     "--runtime-state-root", stateRoot,
     "--runtime-id", manifest.runtime_id,
     "--plugin-state-root", pluginStateRoot,
-    "--research-state-root", researchStateRoot,
     "--live-state-root", liveStateRoot,
-    "--research-plugin-template", join(root, "plugins", "algorover-research"),
     "--live-plugin-template", join(root, "plugins", "algorover-live"),
     "--host-port", String(hostPort),
     "--environment", environmentName,
+    "--marketplace-origin", marketplaceOrigin,
+    "--live-dashboard-port", String(liveDashboardPort),
   ];
-  if (marketplaceOrigin) values.push("--marketplace-origin", marketplaceOrigin);
-  values.push("--live-dashboard-port", String(liveDashboardPort), "--research-dashboard-port", String(researchDashboardPort));
-  if (trustedKeys === null) values.push("--functional-unsigned");
-  for (const value of trustedKeyArguments) values.push("--trusted-key", value);
+  // The Host of a release that still carries the placeholder field refuses to start without this flag.
+  if (hasLegacySignatureField(manifest)) values.push("--functional-unsigned");
   return values;
 }
 
@@ -2616,47 +2523,39 @@ function serviceManager(home, product, environmentName) {
   return new ServiceManager({ home, product, environment: environmentName });
 }
 
-/**
- * Rewrite the launcher for ``runtime`` and record how the Host may start and restart the
- * trading service (D40, D43). Runs on every start so moved Node or bootstrap paths heal.
- */
-export function refreshServices({ home, runtime, product, environmentName, marketplaceOrigin, liveStateRoot, researchStateRoot, hostArgs, mode }) {
+export function refreshServices({ home, runtime, product, environmentName, marketplaceOrigin, liveStateRoot, hostArgs, mode, fallback = undefined }) {
   // The record is what a running Host reads; the launcher carries the same value to a Host from
   // before it read the record.
-  const placement = resolvedPlacement(process.env, readServicesRecord(home)?.placement);
+  const previous = readServicesRecord(home);
+  const placement = resolvedPlacement(process.env, previous?.placement);
+  // Why the services run detached (design/11 section 2); a caller that did not start a service
+  // keeps the recorded reason.
+  const reason = mode === "detached" ? fallback ?? previous?.fallback ?? null : null;
   const environment = capturedEnvironment(process.env, placement);
   writeLauncher(home, {
     runtimeId: runtime.manifest.runtime_id,
     python: safeDestination(runtime.root, runtime.manifest.payload.python.executable),
     host: hostArgs,
-    tradingd: product === "live" ? { stateRoot: liveStateRoot, environment: environmentName } : null,
+    tradingd: { stateRoot: liveStateRoot, environment: environmentName },
     environment,
   });
   const common = ["--product", product, "--runtime-home", home, "--environment", environmentName,
-    "--live-state-root", liveStateRoot, "--research-state-root", researchStateRoot,
-    ...(marketplaceOrigin ? ["--marketplace-origin", marketplaceOrigin] : [])];
+    "--live-state-root", liveStateRoot, "--marketplace-origin", marketplaceOrigin];
   const bootstrap = realpathSync(fileURLToPath(import.meta.url));
   const names = serviceManager(home, product, environmentName).names;
   const python = safeDestination(runtime.root, runtime.manifest.payload.python.executable);
   writeServicesRecord(home, {
-    product, environment: environmentName, mode, placement, launcher: launcherPath(home), services: names,
+    product, environment: environmentName, mode, ...(reason ? { fallback: reason } : {}), placement, launcher: launcherPath(home), services: names,
     // Windows runs trading service commands without the .vbs launcher (tradingdCommand).
-    ...(product === "live" ? {
-      tradingd_command: [python, "-I", "-B", "-m", "algorover.tradingd", "--environment", environmentName],
-      tradingd_environment: { ...environment, ALGOROVER_HOME: liveStateRoot, ALGOROVER_RUNTIME_ID: runtime.manifest.runtime_id },
-    } : {}),
-    control: product === "live" ? {
+    tradingd_command: [python, "-I", "-B", "-m", "algorover.tradingd", "--environment", environmentName],
+    tradingd_environment: { ...environment, ALGOROVER_HOME: liveStateRoot, ALGOROVER_RUNTIME_ID: runtime.manifest.runtime_id },
+    control: {
       start_tradingd: [process.execPath, bootstrap, "service", "start", "--service", "tradingd", ...common],
       restart_tradingd: [process.execPath, bootstrap, "service", "restart", "--service", "tradingd", ...common],
-    } : {},
+    },
   });
 }
 
-/**
- * Run ``algorover.tradingd`` with a control flag through the launcher, so it resolves the
- * same socket directory as the service (D45). Returns the printed JSON, or null when the
- * launcher does not exist yet (nothing installed the trading service).
- */
 export async function tradingdCommand(home, args, timeoutMs = 60_000) {
   const launcher = launcherPath(home);
   if (!existsSync(launcher)) return null;
@@ -2694,56 +2593,47 @@ async function waitForTradingService(home, timeoutMs = 30_000) {
   fail("trading_service_start_timeout", "The trading service did not start");
 }
 
-export async function startHost({ home = null, stateRoot, pluginStateRoot, liveStateRoot, researchStateRoot, trustedKeys, trustedKeyArguments, marketplaceOrigin = null, environmentName = "production", hostPort = DEFAULT_HOST_PORT, selectedRuntime = null }) {
-  const runtime = selectedRuntime ?? await activeRuntime(stateRoot, trustedKeys);
+export async function startHost({ home = null, stateRoot, pluginStateRoot, liveStateRoot, marketplaceOrigin = null, environmentName = "production", hostPort = DEFAULT_HOST_PORT, selectedRuntime = null, startTimeoutMs = HOST_START_TIMEOUT_MS }) {
+  const runtime = selectedRuntime ?? await activeRuntime(stateRoot);
   const { manifest } = runtime;
   const product = manifestProduct(manifest);
   const runtimeHome = home ?? dirname(stateRoot);
-  const liveDashboardPort = Number(process.env.ALGOROVER_LIVE_DASHBOARD_PORT ?? 9797);
-  const researchDashboardPort = Number(process.env.ALGOROVER_RESEARCH_DASHBOARD_PORT ?? 9696);
-  validateEnvironmentIsolation({
-    product,
-    environmentName,
-    marketplaceOrigin,
-    runtimeHome,
-    liveStateRoot,
-    researchStateRoot,
-    liveDashboardPort,
-    researchDashboardPort,
-  });
-  const hostArgs = hostArguments({ root: runtime.root, manifest, stateRoot, pluginStateRoot, liveStateRoot, researchStateRoot, trustedKeys,
-    trustedKeyArguments, marketplaceOrigin, environmentName, hostPort, liveDashboardPort, researchDashboardPort });
+  const liveDashboardPort = Number(process.env.ALGOROVER_LIVE_DASHBOARD_PORT ?? ENVIRONMENT_PORTS.production);
+  validateEnvironmentIsolation({ environmentName, marketplaceOrigin, runtimeHome, liveStateRoot, liveDashboardPort });
+  const hostArgs = hostArguments({ root: runtime.root, manifest, stateRoot, pluginStateRoot, liveStateRoot,
+    marketplaceOrigin, environmentName, hostPort, liveDashboardPort });
   const connections = join(pluginStateRoot, "connections");
   const services = serviceManager(runtimeHome, product, environmentName);
-  const refresh = (mode) => refreshServices({ home: runtimeHome, runtime, product, environmentName, marketplaceOrigin,
-    liveStateRoot, researchStateRoot, hostArgs, mode });
+  const refresh = (mode, fallback = undefined) => refreshServices({ home: runtimeHome, runtime, product, environmentName, marketplaceOrigin,
+    liveStateRoot, hostArgs, mode, fallback });
   const running = await probeConnection(join(connections, `${product}.json`), manifest.runtime_id);
   if (!running && await switchHostIdentity(pluginStateRoot, product))
     fail("runtime_switch_confirmation_required", "A different Host must be confirmed before replacement");
   refresh(readServicesRecord(runtimeHome)?.mode ?? null);
   mkdirSync(join(stateRoot, "logs"), { recursive: true, mode: 0o700 });
   // The trading service keeps running across Host restarts; start it whenever Live is used.
-  if (product === "live") {
-    rotateHostLog(join(stateRoot, "logs", "tradingd.log"));
-    services.ensureRunning("tradingd");
-  }
+  rotateHostLog(join(stateRoot, "logs", "tradingd.log"));
+  services.ensureRunning("tradingd");
   if (running) {
-    if (services.mode !== null) refresh(services.mode);
-    return { alreadyRunning: true, runtimeId: manifest.runtime_id };
+    if (services.mode !== null) refresh(services.mode, services.fallback);
+    return { alreadyRunning: true, runtimeId: manifest.runtime_id, service_mode: services.mode };
   }
   // A launcher can still own the service task after its Python Host has exited.
   // End that task before starting, or the new start is ignored while the old one sleeps.
   services.stop("host");
   rotateHostLog(join(stateRoot, "logs", "host.log"));
   services.ensureRunning("host");
-  refresh(services.mode);
-  const deadline = Date.now() + HOST_START_TIMEOUT_MS;
+  refresh(services.mode, services.fallback);
+  const deadline = Date.now() + startTimeoutMs;
   while (Date.now() < deadline) {
     // The Host serves the product page itself; a ready Host is a ready page.
     if (await probeConnection(join(connections, `${product}.json`), manifest.runtime_id))
       return { alreadyRunning: false, runtimeId: manifest.runtime_id, service_mode: services.mode };
     await new Promise((accept) => setTimeout(accept, 100));
   }
+  // Starts compare sizes only, so a file of the right size with other content is found
+  // here: the failure then names the damage instead of a timeout, and ensure-start reinstalls.
+  await verifyTree(runtime.root, manifest);
   fail("host_start_timeout", "Runtime Host did not become ready");
 }
 
@@ -2787,10 +2677,10 @@ export function cleanHostEnvironment() {
   };
 }
 
-export async function doctor({ stateRoot, pluginStateRoot, liveStateRoot, trustedKeys, product }) {
+export async function doctor({ stateRoot, pluginStateRoot, liveStateRoot, product }) {
   let active = null;
   let runtimeError = null;
-  try { active = await activeRuntime(stateRoot, trustedKeys); } catch (error) { runtimeError = error instanceof BootstrapError ? error.code : "runtime_invalid"; }
+  try { active = await activeRuntime(stateRoot, { content: true }); } catch (error) { runtimeError = error instanceof BootstrapError ? error.code : "runtime_invalid"; }
   let channel = null;
   try { channel = JSON.parse(readFileSync(join(stateRoot, "channel.json"), "utf8")); } catch { channel = null; }
   const runtimeId = active?.manifest.runtime_id ?? null;
@@ -2831,23 +2721,18 @@ export async function doctor({ stateRoot, pluginStateRoot, liveStateRoot, truste
     host,
     connections: profiles,
     services: readServicesRecord(dirname(stateRoot))?.mode ?? null,
-    legacy_trading_state: product === "live" ? legacyTradingStatePresent(liveStateRoot) : false,
+    legacy_trading_state: legacyTradingStatePresent(liveStateRoot),
     lifecycle: readLifecycleState(stateRoot),
     recent_error_code: recentError,
     logs: { directory: "runtime/logs", bytes: logBytes, maximum_file_bytes: 10 * 1024 * 1024, retained_files: 3 },
   };
 }
 
-/**
- * v2/11 section 4: refuse while trading work is unfinished, drain and unregister the
- * services, then delete the Runtime. Product state is kept; deleting it is left to the
- * user (D46).
- */
-export async function uninstallRuntime({ stateRoot, pluginStateRoot, liveStateRoot, researchStateRoot, product, environmentName = "production" }) {
+export async function uninstallRuntime({ stateRoot, pluginStateRoot, liveStateRoot, product, environmentName = "production" }) {
   const home = dirname(stateRoot);
-  if (product === "live" && legacyTradingStatePresent(liveStateRoot))
+  if (legacyTradingStatePresent(liveStateRoot))
     fail("legacy_trading_state_present", "Upgrade once so the old trading tasks are handed over before uninstalling");
-  const trading = product === "live" ? await tradingdCommand(home, ["--status"]) : null;
+  const trading = await tradingdCommand(home, ["--status"]);
   if (trading?.work_open) fail("trading_work_open", "Stop the running strategies before uninstalling");
   const executables = installedPythons(stateRoot);
   if (trading?.running) {
@@ -2885,34 +2770,26 @@ export async function uninstallRuntime({ stateRoot, pluginStateRoot, liveStateRo
       if (lstatSync(pluginStateRoot).isSymbolicLink()) fail("runtime_path_invalid", "plugin state root is a symbolic link");
       rmSync(pluginStateRoot, { recursive: true, force: true });
     }
-    return { schema: "algorover-bootstrap-result-v1", uninstalled: true, preserved: [liveStateRoot, researchStateRoot] };
+    return { schema: "algorover-bootstrap-result-v1", uninstalled: true, preserved: [liveStateRoot] };
   });
 }
 
-/** Interpreters of every installed release; a task or service may still run any of them. */
 function installedPythons(stateRoot) {
   const releases = join(stateRoot, "releases");
   if (!existsSync(releases)) return [];
   return readdirSync(releases).filter((name) => RELEASE_DIRECTORY.test(name) || LEGACY_RELEASE_DIRECTORY.test(name)).flatMap((name) => {
     try {
-      const manifest = validateManifest(JSON.parse(readFileSync(join(releases, name, "RUNTIME.json"), "utf8")), null, { enforcePlatform: false });
+      const manifest = validateManifest(JSON.parse(readFileSync(join(releases, name, "RUNTIME.json"), "utf8")), { enforcePlatform: false });
       return [safeDestination(join(releases, name), manifest.payload.python.executable)];
     } catch { return []; }
   });
 }
 
-/**
- * Remote placement (ADR 0031): stop this product's Host and trading service and remove their
- * autostart, keeping every installed release and all product state, so the product can run on
- * the user's VPS and come back later. Refuses like uninstall while trading work is open, and
- * before stopping anything while a background task (worker) still runs. ``ensure-start``
- * registers the services again.
- */
-export async function disableRuntime({ stateRoot, pluginStateRoot, liveStateRoot, researchStateRoot, product, environmentName = "production", checkOnly = false }) {
+export async function disableRuntime({ stateRoot, pluginStateRoot, liveStateRoot, product, environmentName = "production", checkOnly = false }) {
   const home = dirname(stateRoot);
-  if (product === "live" && legacyTradingStatePresent(liveStateRoot))
+  if (legacyTradingStatePresent(liveStateRoot))
     fail("legacy_trading_state_present", "Upgrade once so the old trading tasks are handed over before moving the Runtime");
-  const trading = product === "live" ? await tradingdCommand(home, ["--status"]) : null;
+  const trading = await tradingdCommand(home, ["--status"]);
   if (trading?.work_open) fail("trading_work_open", "Stop the running strategies and close their positions before moving the Runtime");
   const tasks = installedPythons(stateRoot).flatMap((python) => runtimeProcessesByRole({ python, roles: ["worker"], birthOf: processBirth }));
   if (tasks.length) fail("runtime_in_use", "A background task still runs on this Runtime; wait for it or cancel it");
@@ -2931,7 +2808,7 @@ export async function disableRuntime({ stateRoot, pluginStateRoot, liveStateRoot
   if (recordedHostAlive(stateRoot)) fail("host_stop_failed", "An unresponsive Host must retire before it is disabled");
   const services = serviceManager(home, product, environmentName);
   for (const kind of services.kinds()) services.unregister(kind);
-  return { schema: "algorover-bootstrap-result-v1", disabled: true, product, preserved: [stateRoot, product === "live" ? liveStateRoot : researchStateRoot] };
+  return { schema: "algorover-bootstrap-result-v1", disabled: true, product, preserved: [stateRoot, liveStateRoot] };
 }
 
 // Public, unauthenticated time/ping endpoints: whether this machine may reach each venue
@@ -2944,7 +2821,7 @@ const VENUE_PROBES = Object.freeze([
   ["gate", "https://api.gateio.ws/api/v4/spot/time", null],
   ["hyperliquid", "https://api.hyperliquid.xyz/info", '{"type":"meta"}'],
 ]);
-const DASHBOARD_PORTS = Object.freeze([9797, 19797, 9696, 19696]);
+const DASHBOARD_PORTS = Object.freeze([ENVIRONMENT_PORTS.production, ENVIRONMENT_PORTS.local]);
 
 function linuxCommand(name, args) {
   const path = [`/usr/bin/${name}`, `/bin/${name}`].find((candidate) => existsSync(candidate));
@@ -2961,7 +2838,6 @@ function lingerEnabled() {
   return null;
 }
 
-/** LISTEN sockets on a Dashboard port bound to anything but loopback (/proc/net/tcp{,6}). */
 export function exposedDashboardPorts(tables) {
   const exposed = [];
   for (const [family, text] of tables) {
@@ -2988,13 +2864,6 @@ async function probeVenue([venue, url, body]) {
   } catch { return { venue, result: "unreachable", status: null }; }
 }
 
-/**
- * ``host-check``: facts the plugin needs before it installs or keeps a Runtime on a remote
- * machine (ADR 0031): platform and glibc, Node, the user service manager, linger, clock
- * synchronization, free disk and memory, Dashboard ports open beyond loopback, and whether
- * each venue answers from this network. It only reads: the plugin turns linger on (with the
- * user's sudo) before it installs a Runtime there.
- */
 export async function hostCheck({ home, product, network = true }) {
   const target = (() => { try { return currentTarget(); } catch { return { os: null, arch: null, osVersion: hostRelease(), glibc: null }; } })();
   const linux = target.os === "linux";
@@ -3025,7 +2894,7 @@ export async function hostCheck({ home, product, network = true }) {
     disk,
     memory: { total_bytes: totalmem(), available_bytes: available },
     exposed_ports: exposed,
-    venues: network && product === "live" ? await Promise.all(VENUE_PROBES.map(probeVenue)) : null,
+    venues: network ? await Promise.all(VENUE_PROBES.map(probeVenue)) : null,
   };
 }
 
@@ -3036,7 +2905,7 @@ function registeredConnection(pluginStateRoot, product) {
   if (!info.isFile() || info.isSymbolicLink() || info.size > 65536) fail("connection_state_invalid", "Registered connection is invalid");
   let connection;
   try { connection = JSON.parse(readFileSync(path, "utf8")); } catch { fail("connection_state_invalid", "Registered connection is unreadable"); }
-  if (!validControlConnection(connection, product)) fail("connection_state_invalid", "Registered connection must be product-bound loopback");
+  if (!validControlConnection(connection)) fail("connection_state_invalid", "Registered connection must be product-bound loopback");
   return connection;
 }
 
@@ -3047,11 +2916,6 @@ function recordedHostAlive(stateRoot) {
   catch { fail("host_state_invalid", "Host ownership cannot be verified"); }
 }
 
-/**
- * ``bootstrap service <status|start|restart|stop> --service host|tradingd [--force yes]``
- * (v2/11 section 2). The Host runs ``start`` and ``restart`` of the trading service
- * through the commands recorded in ``services.json`` (D43).
- */
 export function managedTradingRecovery({ home, stateRoot, liveStateRoot, environmentName, services,
   birthOf = processBirth, inventory, environmentOf }) {
   const record = readServicesRecord(home);
@@ -3061,36 +2925,37 @@ export function managedTradingRecovery({ home, stateRoot, liveStateRoot, environ
   const pid = services.recoveryPid("tradingd");
   if (pid === null) return [];
   const releases = join(stateRoot, "releases"), runtimes = [];
-  // current 已经提交时，仍须从同一 home 的已验证旧 release 识别存活监督进程。
+  // Even after current has been committed, a live supervisor must still be identified from the verified old releases of the same home.
   for (const name of readdirSync(releases).filter(name => RELEASE_DIRECTORY.test(name) || LEGACY_RELEASE_DIRECTORY.test(name))) {
     const root = join(releases, name);
     if (lstatSync(root).isSymbolicLink()) continue;
-    const manifest = validateManifest(JSON.parse(readFileSync(join(root, "RUNTIME.json"), "utf8")), null);
-    if (manifestProduct(manifest) !== "live") continue;
+    const manifest = validateManifest(JSON.parse(readFileSync(join(root, "RUNTIME.json"), "utf8")));
+    manifestProduct(manifest);
     runtimes.push({ python: safeDestination(root, manifest.payload.python.executable), runtimeId: manifest.runtime_id });
   }
   return managedTradingProcesses({ pid, runtimes, stateRoot: liveStateRoot, environment: environmentName,
     birthOf, ...(inventory ? { inventory } : {}), ...(environmentOf ? { environmentOf } : {}) });
 }
 
-export async function serviceCommand({ action, kind, force, home, stateRoot, pluginStateRoot, liveStateRoot, researchStateRoot, product, environmentName, marketplaceOrigin,
+export async function serviceCommand({ action, kind, force, home, stateRoot, pluginStateRoot, liveStateRoot, product, environmentName, marketplaceOrigin,
   services = serviceManager(home, product, environmentName), control = tradingdCommand, recovery = managedTradingRecovery, stopProcesses = stopAuthorizedProcesses }) {
   if (!["status", "start", "restart", "stop"].includes(action) || !["host", "tradingd"].includes(kind)) fail("usage", "service <status|start|restart|stop> --service host|tradingd");
-  if (kind === "tradingd" && product !== "live") fail("usage", "Only Live has a trading service");
   const status = async () => ({
     mode: readServicesRecord(home)?.mode ?? null,
+    // Detached: the launcher restarts the service after a failed exit, nothing starts it after a reboot.
+    fallback: readServicesRecord(home)?.fallback ?? null,
     registered: services.registered(kind),
     ...(kind === "tradingd" ? { tradingd: await control(home, ["--status"]) }
-      : { host: await probeConnection(join(pluginStateRoot, "connections", `${product}.json`), (await activeRuntime(stateRoot, null)).manifest.runtime_id) }),
+      : { host: await probeConnection(join(pluginStateRoot, "connections", `${product}.json`), (await activeRuntime(stateRoot)).manifest.runtime_id) }),
   });
   if (action === "status") return { schema: "algorover-bootstrap-result-v1", service: await status() };
   if (kind === "host") {
-    const runtime = await activeRuntime(stateRoot, null);
+    const runtime = await activeRuntime(stateRoot);
     if (action !== "start") {
       const running = await probeConnection(join(pluginStateRoot, "connections", `${product}.json`), runtime.manifest.runtime_id);
       if (running && !(await stopHost(pluginStateRoot, runtime.manifest.runtime_id, product))) fail("host_stop_failed", "the verified Runtime Host did not stop");
     }
-    if (action !== "stop") await startHost({ stateRoot, pluginStateRoot, liveStateRoot, researchStateRoot, trustedKeys: null, trustedKeyArguments: [],
+    if (action !== "stop") await startHost({ stateRoot, pluginStateRoot, liveStateRoot,
       marketplaceOrigin, environmentName, selectedRuntime: runtime });
     return { schema: "algorover-bootstrap-result-v1", service: await status() };
   }
@@ -3102,41 +2967,30 @@ export async function serviceCommand({ action, kind, force, home, stateRoot, plu
       if (action === "stop" && !force) fail("trading_service_drain_timeout", "The trading service did not drain; use --force yes to stop it");
       let processes;
       if (drained?.result === "failed") {
-        // 已有的排空失败恢复保持跨平台行为；新分支只处理控制通道误报 not_running。
-        const runtime = await activeRuntime(stateRoot, null);
+        // The existing recovery from a failed drain keeps its cross-platform behavior; the new branch only handles the control channel wrongly reporting not_running.
+        const runtime = await activeRuntime(stateRoot);
         const python = safeDestination(runtime.root, runtime.manifest.payload.python.executable);
         processes = runtimeProcessesByRole({ python, roles: ["tradingd", "engine"], birthOf: processBirth });
       } else {
         processes = recovery({ home, stateRoot, liveStateRoot, environmentName, services });
       }
+      // A detached restart loop would start the supervisor again right after it is ended.
+      services.stopKeeper("tradingd");
       await stopProcesses(processes, { birthOf: processBirth });
     }
   }
   if (action !== "stop") {
-    const runtime = await activeRuntime(stateRoot, null);
-    const liveDashboardPort = Number(process.env.ALGOROVER_LIVE_DASHBOARD_PORT ?? 9797);
-    const researchDashboardPort = Number(process.env.ALGOROVER_RESEARCH_DASHBOARD_PORT ?? 9696);
-    const hostArgs = hostArguments({ root: runtime.root, manifest: runtime.manifest, stateRoot, pluginStateRoot, liveStateRoot, researchStateRoot,
-      trustedKeys: null, trustedKeyArguments: [], marketplaceOrigin, environmentName, hostPort: DEFAULT_HOST_PORT, liveDashboardPort, researchDashboardPort });
-    refreshServices({ home, runtime, product, environmentName, marketplaceOrigin, liveStateRoot, researchStateRoot, hostArgs, mode: readServicesRecord(home)?.mode ?? null });
+    const runtime = await activeRuntime(stateRoot);
+    const liveDashboardPort = Number(process.env.ALGOROVER_LIVE_DASHBOARD_PORT ?? ENVIRONMENT_PORTS.production);
+    const hostArgs = hostArguments({ root: runtime.root, manifest: runtime.manifest, stateRoot, pluginStateRoot, liveStateRoot,
+      marketplaceOrigin, environmentName, hostPort: DEFAULT_HOST_PORT, liveDashboardPort });
+    refreshServices({ home, runtime, product, environmentName, marketplaceOrigin, liveStateRoot, hostArgs, mode: readServicesRecord(home)?.mode ?? null });
     rotateHostLog(join(stateRoot, "logs", "tradingd.log"));
     services.ensureRunning("tradingd");
-    refreshServices({ home, runtime, product, environmentName, marketplaceOrigin, liveStateRoot, researchStateRoot, hostArgs, mode: services.mode });
+    refreshServices({ home, runtime, product, environmentName, marketplaceOrigin, liveStateRoot, hostArgs, mode: services.mode, fallback: services.fallback });
     await waitForTradingService(home);
   }
   return { schema: "algorover-bootstrap-result-v1", service: await status() };
-}
-
-function trustedKeyOptions(options) {
-  const values = optionMany(options, "trusted-key");
-  if (values.length < 1) fail("trusted_keys_missing", "at least one trusted Runtime key is required");
-  const keys = new Map();
-  for (const value of values) {
-    const index = value.indexOf("=");
-    if (index < 1 || keys.has(value.slice(0, index))) fail("trusted_key_invalid", "trusted key must be unique KEY_ID=BASE64");
-    keys.set(value.slice(0, index), strictBase64(value.slice(index + 1), 32, "trusted_key_invalid"));
-  }
-  return { keys, values };
 }
 
 function parseOptions(arguments_) {
@@ -3171,50 +3025,47 @@ function absoluteOption(options, name, fallback) {
 const LIFECYCLE_COMMANDS = ["ensure-start", "start", "update", "repair", "status", "stop", "restart", "service", "uninstall", "disable", "gc", "doctor", "host-check"];
 const SERVICE_ACTIONS = ["status", "start", "restart", "stop"];
 
-// ``service <action> --name value ...``: the action is the only positional argument.
 function commandOptions(arguments_) {
   if (arguments_[0] !== "service") return parseOptions(arguments_.slice(1));
   if (!SERVICE_ACTIONS.includes(arguments_[1])) fail("usage", "service <status|start|restart|stop> --service host|tradingd");
   return parseOptions(arguments_.slice(2));
 }
 
-export async function cli(arguments_) {
+export async function cli(arguments_, { hostStartTimeoutMs = HOST_START_TIMEOUT_MS } = {}) {
   const command = arguments_[0];
   // Reject unknown commands before any lock or state directory is created.
   if (!LIFECYCLE_COMMANDS.includes(command)) fail("usage", "Unknown Runtime lifecycle command");
   const options = commandOptions(arguments_);
   const product = option(options, "product", null);
-  if (!["live", "research"].includes(product)) fail("usage", "bootstrap requires --product live|research");
+  if (product !== "live") fail("usage", "bootstrap requires --product live");
   const home = absoluteOption(options, "runtime-home", join(homedir(), `.algorover-runtime-${product}-production`));
   const environmentName = option(options, "environment", "production");
-  validateEnvironmentIsolation({ product, environmentName, marketplaceOrigin: option(options, "marketplace-origin", product === "live" ? (environmentName === "local" ? LOCAL_MARKETPLACE_ORIGIN : PRODUCTION_MARKETPLACE_ORIGIN) : null), runtimeHome: home, liveStateRoot: absoluteOption(options, "live-state-root", join(homedir(), ".algorover")), researchStateRoot: absoluteOption(options, "research-state-root", join(homedir(), ".algorover-research")), liveDashboardPort: Number(process.env.ALGOROVER_LIVE_DASHBOARD_PORT ?? 9797), researchDashboardPort: Number(process.env.ALGOROVER_RESEARCH_DASHBOARD_PORT ?? 9696) });
-  if (["status", "doctor", "host-check"].includes(command) || (command === "service" && arguments_[1] === "status")) return cliUnlocked(arguments_);
-  return withLifecycleLock(join(home, "runtime"), () => cliUnlocked(arguments_));
+  validateEnvironmentIsolation({ environmentName, marketplaceOrigin: option(options, "marketplace-origin", environmentName === "local" ? LOCAL_MARKETPLACE_ORIGIN : PRODUCTION_MARKETPLACE_ORIGIN), runtimeHome: home, liveStateRoot: absoluteOption(options, "live-state-root", join(homedir(), ".algorover")), liveDashboardPort: Number(process.env.ALGOROVER_LIVE_DASHBOARD_PORT ?? ENVIRONMENT_PORTS.production) });
+  if (["status", "doctor", "host-check"].includes(command) || (command === "service" && arguments_[1] === "status")) return cliUnlocked(arguments_, hostStartTimeoutMs);
+  return withLifecycleLock(join(home, "runtime"), () => cliUnlocked(arguments_, hostStartTimeoutMs));
 }
 
-async function cliUnlocked(arguments_) {
+async function cliUnlocked(arguments_, hostStartTimeoutMs = HOST_START_TIMEOUT_MS) {
   const command = arguments_[0];
   if (!LIFECYCLE_COMMANDS.includes(command)) fail("usage", "Unknown Runtime lifecycle command");
   const options = commandOptions(arguments_);
   const product = option(options, "product", null);
-  if (!["live", "research"].includes(product)) fail("usage", "bootstrap requires --product live|research");
+  if (product !== "live") fail("usage", "bootstrap requires --product live");
   const environmentName = option(options, "environment", "production");
-  const marketplaceOrigin = option(options, "marketplace-origin", product === "live" ? (environmentName === "local" ? LOCAL_MARKETPLACE_ORIGIN : PRODUCTION_MARKETPLACE_ORIGIN) : null);
+  const marketplaceOrigin = option(options, "marketplace-origin", environmentName === "local" ? LOCAL_MARKETPLACE_ORIGIN : PRODUCTION_MARKETPLACE_ORIGIN);
   if (!["local", "production"].includes(environmentName)) fail("usage", "--environment must be local or production");
   const home = absoluteOption(options, "runtime-home", join(homedir(), `.algorover-runtime-${product}-production`));
   const stateRoot = join(home, "runtime");
   const pluginStateRoot = join(home, "plugins");
   const liveStateRoot = absoluteOption(options, "live-state-root", join(homedir(), ".algorover"));
-  const researchStateRoot = absoluteOption(options, "research-state-root", join(homedir(), ".algorover-research"));
-  const trusted = optionMany(options, "trusted-key").length === 0 ? { keys: null, values: [] } : trustedKeyOptions(options);
   if (command === "service") {
     const force = option(options, "force", "no");
     if (!["yes", "no"].includes(force)) fail("usage", "--force takes yes or no");
     return serviceCommand({ action: arguments_[1], kind: option(options, "service", null), force: force === "yes", home, stateRoot, pluginStateRoot,
-      liveStateRoot, researchStateRoot, product, environmentName, marketplaceOrigin });
+      liveStateRoot, product, environmentName, marketplaceOrigin });
   }
   if (command === "doctor") {
-    const value = await doctor({ stateRoot, pluginStateRoot, liveStateRoot, trustedKeys: trusted.keys, product });
+    const value = await doctor({ stateRoot, pluginStateRoot, liveStateRoot, product });
     const output = option(options, "output", null);
     if (output !== null) atomicJson(absoluteOption(options, "output"), value);
     return { ...value, diagnostic_output: output === null ? null : absoluteOption(options, "output") };
@@ -3225,12 +3076,12 @@ async function cliUnlocked(arguments_) {
     return { schema: "algorover-bootstrap-result-v1", gc: await garbageCollect({ stateRoot, pluginStateRoot, maximumReleases: Number(option(options, "maximum-releases", "1")), maximumBytes: Number(option(options, "maximum-bytes", String(5 * 1024 ** 3))), force: force === "yes" }) };
   }
   if (command === "uninstall") {
-    return uninstallRuntime({ stateRoot, pluginStateRoot, liveStateRoot, researchStateRoot, product, environmentName });
+    return uninstallRuntime({ stateRoot, pluginStateRoot, liveStateRoot, product, environmentName });
   }
   if (command === "disable") {
     const checkOnly = option(options, "check-only", "no");
     if (!["yes", "no"].includes(checkOnly)) fail("usage", "--check-only takes yes or no");
-    return disableRuntime({ stateRoot, pluginStateRoot, liveStateRoot, researchStateRoot, product, environmentName, checkOnly: checkOnly === "yes" });
+    return disableRuntime({ stateRoot, pluginStateRoot, liveStateRoot, product, environmentName, checkOnly: checkOnly === "yes" });
   }
   if (command === "host-check") {
     const network = option(options, "network", "yes");
@@ -3250,13 +3101,13 @@ async function cliUnlocked(arguments_) {
     const pending = readLifecycleState(stateRoot);
     const incomplete = pending?.cutover_started && pending.phase !== "ready";
     if (incomplete) fail("runtime_repair_required", "Continue the bound upgrade before starting a Runtime");
-    const active = incomplete && pending.target_runtime_id ? await runtimeById(stateRoot, pending.target_runtime_id, trusted.keys) : await activeRuntime(stateRoot, trusted.keys);
+    const active = incomplete && pending.target_runtime_id ? await runtimeById(stateRoot, pending.target_runtime_id) : await activeRuntime(stateRoot);
     if (manifestProduct(active.manifest) !== product) fail("runtime_product_incompatible", "installed Runtime belongs to another product");
     const running = await probeConnection(join(pluginStateRoot, "connections", `${product}.json`), active.manifest.runtime_id);
     const shouldStop = command === "restart" && running;
     const stopped = shouldStop ? await stopHost(pluginStateRoot, active.manifest.runtime_id, product) : false;
     if (shouldStop && !stopped) fail("host_stop_failed", "the verified Runtime Host did not stop");
-    const started = await startHost({ stateRoot, pluginStateRoot, liveStateRoot, researchStateRoot, trustedKeys: trusted.keys, trustedKeyArguments: trusted.values, marketplaceOrigin, environmentName, hostPort: Number(option(options, "host-port", String(DEFAULT_HOST_PORT))) });
+    const started = await startHost({ stateRoot, pluginStateRoot, liveStateRoot, marketplaceOrigin, environmentName, hostPort: Number(option(options, "host-port", String(DEFAULT_HOST_PORT))) });
     return { schema: "algorover-bootstrap-result-v1", runtime_id: started.runtimeId, running: true, stopped, host: started, plugin_state_root: pluginStateRoot };
   }
   if (["ensure-start", "update", "repair"].includes(command)) {
@@ -3273,7 +3124,7 @@ async function cliUnlocked(arguments_) {
     if (channelUrl === null) fail("usage", `${command} requires --channel-url`);
     ensureWindowsLongPaths();
     let active = null;
-    try { active = await activeRuntime(stateRoot, null); } catch { /* missing or damaged install needs preparation */ }
+    try { active = await activeRuntime(stateRoot); } catch { /* missing or damaged install needs preparation */ }
     if (active !== null && manifestProduct(active.manifest) !== product) fail("runtime_product_incompatible", "installed Runtime belongs to another product");
     const pending = readLifecycleState(stateRoot);
     if (pending && expectedProductVersion !== null && compareSemver(pending.target_version, expectedProductVersion) > 0) {
@@ -3282,7 +3133,7 @@ async function cliUnlocked(arguments_) {
       // its version number is lower.
       const preparationOnly = !pending.cutover_started && ["prepare", "inspect"].includes(pending.interrupted_phase ?? pending.phase);
       if (command === "ensure-start" && preparationOnly && active !== null && expectedRuntimeIds.includes(active.manifest.runtime_id)) {
-        const host = await startHost({ stateRoot, pluginStateRoot, liveStateRoot, researchStateRoot, trustedKeys: null, trustedKeyArguments: [], marketplaceOrigin, environmentName, selectedRuntime: active });
+        const host = await startHost({ stateRoot, pluginStateRoot, liveStateRoot, marketplaceOrigin, environmentName, selectedRuntime: active });
         return { schema: "algorover-bootstrap-result-v1", runtime_id: active.manifest.runtime_id, reused: true, offline: true, host, lifecycle: pending };
       }
     }
@@ -3292,15 +3143,24 @@ async function cliUnlocked(arguments_) {
         && (currentHost === null || currentHost.runtime_id === active.manifest.runtime_id)
         && expectedRuntimeIds.includes(active.manifest.runtime_id)
         && (ordinaryStart || (command !== "repair" && pending?.phase === "ready"))) {
-      const host = await startHost({ stateRoot, pluginStateRoot, liveStateRoot, researchStateRoot, trustedKeys: null, trustedKeyArguments: [], marketplaceOrigin, environmentName, selectedRuntime: active });
-      if (pending && pending.target_version === expectedProductVersion && pending.target_ids.includes(active.manifest.runtime_id)
-          && (!pending.target_runtime_id || pending.target_runtime_id === active.manifest.runtime_id) && pending.phase !== "ready") {
-        writeLifecycleState(join(stateRoot, "lifecycle.json"), { ...pending, phase: "ready", last_error: null, updated_at: new Date().toISOString() });
+      let host = null;
+      try {
+        host = await startHost({ stateRoot, pluginStateRoot, liveStateRoot, marketplaceOrigin, environmentName, selectedRuntime: active, startTimeoutMs: hostStartTimeoutMs });
+      } catch (error) {
+        // The Host did not start and the full hash found a damaged file: install the bound
+        // release again below, as a start that found a missing file does.
+        if (!["runtime_file_missing", "runtime_file_digest_mismatch"].includes(error?.code)) throw error;
       }
-      return { schema: "algorover-bootstrap-result-v1", runtime_id: active.manifest.runtime_id, reused: true, offline: true, host };
+      if (host !== null) {
+        if (pending && pending.target_version === expectedProductVersion && pending.target_ids.includes(active.manifest.runtime_id)
+            && (!pending.target_runtime_id || pending.target_runtime_id === active.manifest.runtime_id) && pending.phase !== "ready") {
+          writeLifecycleState(join(stateRoot, "lifecycle.json"), { ...pending, phase: "ready", last_error: null, updated_at: new Date().toISOString() });
+        }
+        return { schema: "algorover-bootstrap-result-v1", runtime_id: active.manifest.runtime_id, reused: true, offline: true, host };
+      }
     }
     if (expectedProductVersion !== null && expectedRuntimeIds.length > 0) {
-      return forwardUpgrade({ home, stateRoot, pluginStateRoot, liveStateRoot, researchStateRoot, product, environmentName, marketplaceOrigin,
+      return forwardUpgrade({ home, stateRoot, pluginStateRoot, liveStateRoot, product, environmentName, marketplaceOrigin,
         channelUrl, version: expectedProductVersion, runtimeIds: expectedRuntimeIds, repair: command === "repair", hostPort: Number(option(options, "host-port", String(DEFAULT_HOST_PORT))), choice });
     }
     fail("runtime_binding_missing", "Use the plugin's bundled lifecycle entry with its exact version and Runtime ID");
@@ -3315,6 +3175,11 @@ export function formatBootstrapError(error) {
   const lines = [`AlgoRover bootstrap: ${code}`];
   if (code === "windows_long_paths_denied") {
     lines.push("AlgoRover bootstrap: approve the administrator prompt to set LongPathsEnabled=1");
+  }
+  if (code === "windows_long_paths_blocked") {
+    lines.push("AlgoRover bootstrap: reg.exe could not be started from this process (security software or the assistant's sandbox)",
+      `AlgoRover bootstrap: the user runs once in an administrator terminal: ${WINDOWS_LONG_PATHS_MANUAL_COMMAND}`,
+      "AlgoRover bootstrap: then start AlgoRover again; do not retry before that");
   }
   if (code === "runtime_identity_invalid" && error instanceof BootstrapError && Array.isArray(error.details?.paths)) {
     for (const path of error.details.paths) lines.push(`AlgoRover bootstrap path: ${path}`);

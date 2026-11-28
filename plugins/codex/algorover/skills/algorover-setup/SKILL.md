@@ -11,9 +11,10 @@ ask what the user wants to do.
 
 Use the [`algorover` router skill](../algorover/SKILL.md) for setup.
 
-1. Follow **Confirm the target plugin first**. Use that plugin's tools and check
-   `algorover_runtime_status`.
-2. Run **First-use onboarding**, starting with its **Runtime location first** question
+1. Follow **Confirm the target plugin first** in the router skill. Use that plugin's tools
+   and check `algorover_runtime_status`.
+2. Run **First-use onboarding** ([reference](../algorover/references/first-use.md)),
+   starting with its **Runtime location first** question
    (this computer or the user's own Linux VPS) on a first installation, then the Runtime
    lifecycle, Dashboard link, onboarding App and text fallback. That location question
    is the only one setup asks before onboarding. Reply in the user's current language (`en`, `ko`,

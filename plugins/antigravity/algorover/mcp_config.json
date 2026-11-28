@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "algorover-live": {
+      "command": "node",
+      "args": [
+        "${PLUGIN_ROOT}/resolver.mjs",
+        "live"
+      ],
+      "env": {
+        "ALGOROVER_ENV": "production"
+      }
+    }
+  }
+}
