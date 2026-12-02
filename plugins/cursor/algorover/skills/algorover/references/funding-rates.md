@@ -19,9 +19,11 @@ Gate, Bitget and Bybit; it needs no sign-in and no exchange credentials, and it 
   slippage and borrow cost are not deducted, that the predicted rate can change before
   settlement, and that a reverse pair needs the asset to be borrowable (not checked). Do not
   call a listed rate a guaranteed, expected or net return.
-- Only single-exchange spot/perpetual pairs exist. For cross-exchange perpetual pairs, say
-  AlgoRover does not provide them yet; you may compare the same asset's rows across exchanges
-  when the user asks, labelled as your own comparison.
+- The funding data has only single-exchange spot/perpetual pairs. For cross-exchange perpetual
+  pairs, say AlgoRover's funding data does not provide them; you may compare the same asset's
+  rows across exchanges when the user asks, labelled as your own comparison. A cross-exchange
+  strategy package is a different thing: it is deployed from the Dashboard
+  ([Deploying a strategy](trading-deployment.md)).
 - This is research data. Deploying a strategy still goes through the usual strategy,
   configuration and confirmation flow; the funding tool starts nothing.
 - `sort` chooses the annualized figure to rank by (`currentAnnualized`, the predicted rate, by

@@ -16,6 +16,14 @@ instance. Every account that trades holds its own process, so before a deploymen
 that the system may end a strategy process if it runs out, then deploy if they still want to
 (nothing is refused).
 
+A cross-exchange (cross-venue) strategy trades several exchanges at once. It runs as one
+strategy group, one leg per exchange in that exchange's own account, and is deployed, stopped
+and deleted as a group from the Dashboard only: in chat, `trading.instance.prepare` answers
+`cross_venue_dashboard_only` for it. Say so and offer to open the Dashboard (`dashboard.open`);
+do not try another exchange or mode instead. Its legs appear in each account's state as
+instances carrying `leg.group_id`; stopping or deleting one leg on its own is refused with
+`group_member`.
+
 ## Steps
 
 Identify the exchange, mode, installed strategy version and configuration. A `demo` account can place orders in the exchange’s test environment. A `live` account uses separate credentials. The user’s choice applies only to the selected account and mode.
