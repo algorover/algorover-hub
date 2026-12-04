@@ -2,15 +2,15 @@
   "products": [
     {
       "product": "live",
-      "version": "0.0.22",
+      "version": "0.1.0",
       "name": "algorover",
-      "archive_sha256": "sha256:b6f92c6fa622f36703305a8d7ea0f77b2fb3fda388c862368d70f6e58c2abe96",
-      "source_content_digest": "sha256:d8bcef8395d6fa1f8fbd1805e3fcafc8ea44dddb295b764793b3b8ea6678fcbf",
-      "codex_content_digest": "sha256:d379ccc5affbede22e41678882d0d9f443a9eb9d425d1a8e9f80a2eb02acf506",
-      "claude_content_digest": "sha256:5911be07e3407bdd20f8bb32e26f032513beb73b56b184307a1345a396a10091",
-      "cursor_content_digest": "sha256:bce903a831f0a9e1c515d588bd5e15a703e1d8ba3efde748b0878acab822bcaf",
-      "codebuddy_content_digest": "sha256:2ea5616a6165466be88d1eb155b6dbb750ad0bc70c417a9630a30ffdb7e86d40",
-      "antigravity_content_digest": "sha256:5b4f912a0491472805e2b29b70d17a646ee6a89d5267c8c70f59b6ecd5f9210e"
+      "archive_sha256": "sha256:2dd11144acaf87b3be8ad87105dfe5a524947809628996176ae11e04521bb5e1",
+      "source_content_digest": "sha256:c75ad4d38c40e501f38341f0fc44f848f1e737d82a1418eb7fe5b649482aa25a",
+      "codex_content_digest": "sha256:b2818236691181c89745a48483f1fd30d24ea18967307f4737c94013edc9f12d",
+      "claude_content_digest": "sha256:6dd30c90f2ddf68f0dfcf517cc8185f07609a5260bf5941efbe34169cec71be5",
+      "cursor_content_digest": "sha256:d7742ed5c37e1bdfaa9cff50211c50d2cecafe5c7a561ba58c60c3a64bec0a1b",
+      "codebuddy_content_digest": "sha256:f924c9724aa35a24ad556ec27ad5fb2aad0b24f92b8cc36e7010978639329c4b",
+      "antigravity_content_digest": "sha256:acb2c7b4d3a4e92ea11e2045f5aed322ba00aac713f9ce420dedc9960bebaeb6"
     }
   ],
   "schema": "algorover-marketplace-release-v1",

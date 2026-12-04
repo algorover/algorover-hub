@@ -1,1 +1,1 @@
-{"author":{"name":"AlgoRover"},"description":"Lightweight router for the local AlgoRover Live Runtime Host.","mcpServers":"./.mcp.json","name":"algorover","skills":"./skills/","version":"0.0.22"}
+{"author":{"name":"AlgoRover"},"description":"Lightweight router for the local AlgoRover Live Runtime Host.","mcpServers":"./.mcp.json","name":"algorover","skills":"./skills/","version":"0.1.0"}
