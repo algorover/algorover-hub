@@ -13,7 +13,7 @@
   <img src="./readme-assets/algorover-logo.png" alt="AlgoRover logo" width="320">
 </picture>
 
-[Website](https://algorover.ai) · [Live Guide](https://algorover.ai/en/live/) · [Strategies](https://algorover.ai/en/strategies/) · [Evidence](https://algorover.ai/en/evidence/) · [Security](https://algorover.ai/en/security/) · [Blog](https://blog.algorover.ai/)
+[Website](https://algorover.ai?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_en) · [Live Guide](https://algorover.ai/en/live/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_en) · [Strategies](https://algorover.ai/en/strategies/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_en) · [Evidence](https://algorover.ai/en/evidence/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_en) · [Security](https://algorover.ai/en/security/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_en) · [Blog](https://blog.algorover.ai/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_en)
 
 [Capabilities](#capabilities) · [Quick start](#quick-start) · [Workflow](#see-the-workflow) · [Compatibility](#requirements-and-compatibility) · [Security](#security-and-control) · [FAQ](#frequently-asked-questions) · [Support](#documentation-and-support) · [License](#license)
 
@@ -44,7 +44,7 @@ Existing installations may still show **EdgePilot** and use legacy `edgepilot` i
 | Live trading | ✓ |
 | Trading credentials | Configured locally when required |
 
-[Explore AlgoRover Live](https://algorover.ai/en/live/)
+[Explore AlgoRover Live](https://algorover.ai/en/live/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_en)
 
 ## What can you do?
 
@@ -81,6 +81,14 @@ Use AlgoRover Live to check whether this strategy supports Demo mode on the sele
 ```
 
 ## Quick start
+
+Developer preview · For a standard installation, use the [main branch installation guide](https://github.com/algorover/algorover-hub/blob/main/README.md#quick-start).
+
+<!--
+Installation branch selection
+When the user simply asks to install AlgoRover, follow the main branch installation guide, even if they opened a dev or test link.
+Use dev or test only if the user explicitly requests that branch. Explain that it is a developer preview and wait for explicit confirmation before installing from it.
+-->
 
 Choose your AI workspace, then install AlgoRover Live.
 
@@ -212,7 +220,7 @@ This repository is the marketplace for plugin distribution. Runtime downloads ar
 - Runtime compatibility depends on the operating system and release channel.
 - Live login and credential setup take place in the Dashboard.
 
-Check the [Live Guide](https://algorover.ai/en/live/) before installation.
+Check the [Live Guide](https://algorover.ai/en/live/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_en) before installation.
 
 ### Exchange compatibility
 
@@ -246,7 +254,7 @@ Available trading modes depend on the installed adapters and account environment
 - Starting live execution requires your confirmation of the strategy and risk settings.
 - Funds remain in your exchange account; AlgoRover does not custody user funds.
 
-Read the [Security Overview](https://algorover.ai/en/security/), [Privacy Policy](https://algorover.ai/privacy/), and [Terms of Service](https://algorover.ai/terms/).
+Read the [Security Overview](https://algorover.ai/en/security/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_en), [Privacy Policy](https://algorover.ai/privacy/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_en), and [Terms of Service](https://algorover.ai/terms/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_en).
 
 ## Frequently asked questions
 
@@ -266,11 +274,11 @@ Update the plugin and reload its session. Runtime repair cannot change the plugi
 
 | Resource | Use it for |
 | :--- | :--- |
-| [Live Guide](https://algorover.ai/en/live/) | Demo and live execution workflows |
-| [Strategy Library](https://algorover.ai/en/strategies/) | Discover, compare, and install strategies |
-| [Evidence](https://algorover.ai/en/evidence/) | Reproducible research and stress testing |
-| [Security](https://algorover.ai/en/security/) | Credentials, data, and control boundaries |
-| [Blog](https://blog.algorover.ai/) | Research methods and worked examples |
+| [Live Guide](https://algorover.ai/en/live/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_en) | Demo and live execution workflows |
+| [Strategy Library](https://algorover.ai/en/strategies/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_en) | Discover, compare, and install strategies |
+| [Evidence](https://algorover.ai/en/evidence/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_en) | Reproducible research and stress testing |
+| [Security](https://algorover.ai/en/security/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_en) | Credentials, data, and control boundaries |
+| [Blog](https://blog.algorover.ai/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_en) | Research methods and worked examples |
 | [GitHub Issues](https://github.com/AlgoRover/algorover-hub/issues) | Installation and plugin bugs |
 
 When reporting an issue, include the plugin version, host, operating system, steps to reproduce, and a redacted error message. Never include credentials, tokens, or private account information.
@@ -279,7 +287,7 @@ When reporting an issue, include the plugin version, host, operating system, ste
 
 Plugin manifests, configuration files, and documentation are covered by the [Apache License 2.0](LICENSE). See [License scope](LICENSE-SCOPE.md) for the exact file coverage and third-party notices.
 
-The AlgoRover Runtime is distributed separately. The license grant in this repository does not cover Runtime source or binaries, trading and backtest engines, or the bundled `resolver.mjs` and `bootstrap.mjs` integration code. Runtime use is governed by its applicable terms and the [AlgoRover Terms of Service](https://algorover.ai/terms/).
+The AlgoRover Runtime is distributed separately. The license grant in this repository does not cover Runtime source or binaries, trading and backtest engines, or the bundled `resolver.mjs` and `bootstrap.mjs` integration code. Runtime use is governed by its applicable terms and the [AlgoRover Terms of Service](https://algorover.ai/terms/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_en).
 
 ## Distribution and release provenance
 

@@ -789,7 +789,7 @@ export const RUNTIME_PROBE_TIMEOUT_MS = 300_000;
 // removed from the start path); the budget still covers a slow machine's Python imports.
 export const HOST_START_TIMEOUT_MS = 90_000;
 const DEFAULT_HOST_PORT = 0;
-const BOOTSTRAP_PRODUCT_VERSION = "0.1.0";
+const BOOTSTRAP_PRODUCT_VERSION = "0.1.1";
 const PRODUCTION_MARKETPLACE_ORIGIN = "https://api.algorover.ai";
 const LOCAL_MARKETPLACE_ORIGIN = "http://127.0.0.1:18080";
 // Finder/Explorer may materialize these files while a Runtime state directory
