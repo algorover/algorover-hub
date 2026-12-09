@@ -13,7 +13,7 @@
   <img src="./readme-assets/algorover-logo.png" alt="AlgoRover 标志" width="320">
 </picture>
 
-[官网](https://algorover.ai) · [Live 指南](https://algorover.ai/en/live/) · [策略库](https://algorover.ai/en/strategies/) · [策略证据](https://algorover.ai/en/evidence/) · [安全说明](https://algorover.ai/en/security/) · [博客](https://blog.algorover.ai/)
+[官网](https://algorover.ai?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_zh_cn) · [Live 指南](https://algorover.ai/en/live/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_zh_cn) · [策略库](https://algorover.ai/en/strategies/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_zh_cn) · [策略证据](https://algorover.ai/en/evidence/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_zh_cn) · [安全说明](https://algorover.ai/en/security/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_zh_cn) · [博客](https://blog.algorover.ai/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_zh_cn)
 
 [功能](#功能) · [快速开始](#快速开始) · [工作流程](#工作流程) · [兼容性](#运行要求与兼容性) · [安全](#安全与控制) · [常见问题](#常见问题) · [支持](#文档与支持) · [许可证](#许可证)
 
@@ -44,7 +44,7 @@ AlgoRover Live 使用公开市场数据进行策略发现、配置、比较和�
 | 实盘交易 | ✓ |
 | 交易凭证 | 按需在本地配置 |
 
-[了解 AlgoRover Live](https://algorover.ai/en/live/)
+[了解 AlgoRover Live](https://algorover.ai/en/live/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_zh_cn)
 
 ## 可以用来做什么？
 
@@ -212,7 +212,7 @@ WorkBuddy 注意事项：
 - Runtime 兼容性取决于操作系统和发布通道。
 - Live 登录和凭证配置在 Dashboard 中完成。
 
-安装前请阅读 [Live 指南](https://algorover.ai/en/live/)。
+安装前请阅读 [Live 指南](https://algorover.ai/en/live/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_zh_cn)。
 
 ### 交易所兼容性
 
@@ -244,7 +244,7 @@ WorkBuddy 注意事项：
 - 开始实盘交易前，需要你确认策略和风险设置。
 - 资金保留在你的交易所账户中，AlgoRover 不托管用户资金。
 
-阅读[安全说明](https://algorover.ai/en/security/)、[隐私政策](https://algorover.ai/privacy/)和[服务条款](https://algorover.ai/terms/)。
+阅读[安全说明](https://algorover.ai/en/security/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_zh_cn)、[隐私政策](https://algorover.ai/privacy/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_zh_cn)和[服务条款](https://algorover.ai/terms/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_zh_cn)。
 
 ## 常见问题
 
@@ -264,11 +264,11 @@ WorkBuddy 注意事项：
 
 | 资源 | 用途 |
 | :--- | :--- |
-| [Live 指南](https://algorover.ai/en/live/) | 模拟交易和实盘执行流程 |
-| [策略库](https://algorover.ai/en/strategies/) | 发现、比较和安装策略 |
-| [策略证据](https://algorover.ai/en/evidence/) | 可复现研究与压力测试 |
-| [安全说明](https://algorover.ai/en/security/) | 凭证、数据与控制边界 |
-| [博客](https://blog.algorover.ai/) | 研究方法与示例 |
+| [Live 指南](https://algorover.ai/en/live/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_zh_cn) | 模拟交易和实盘执行流程 |
+| [策略库](https://algorover.ai/en/strategies/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_zh_cn) | 发现、比较和安装策略 |
+| [策略证据](https://algorover.ai/en/evidence/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_zh_cn) | 可复现研究与压力测试 |
+| [安全说明](https://algorover.ai/en/security/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_zh_cn) | 凭证、数据与控制边界 |
+| [博客](https://blog.algorover.ai/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_zh_cn) | 研究方法与示例 |
 | [GitHub Issues](https://github.com/AlgoRover/algorover-hub/issues) | 安装问题与插件缺陷 |
 
 反馈问题时，请提供插件版本、AI 助手、操作系统、复现步骤和脱敏后的错误信息。不要包含密钥、令牌或私人账户信息。
@@ -277,7 +277,7 @@ WorkBuddy 注意事项：
 
 插件清单、配置文件和文档采用 [Apache License 2.0](LICENSE)。具体文件范围及第三方声明见[许可范围](LICENSE-SCOPE.md)。
 
-AlgoRover Runtime 单独分发。本仓库的许可授权不覆盖 Runtime 源码或二进制、交易与回测引擎，以及插件中附带的 `resolver.mjs`、`bootstrap.mjs` 集成代码。Runtime 使用受其适用条款及 [AlgoRover 服务条款](https://algorover.ai/terms/)约束。
+AlgoRover Runtime 单独分发。本仓库的许可授权不覆盖 Runtime 源码或二进制、交易与回测引擎，以及插件中附带的 `resolver.mjs`、`bootstrap.mjs` 集成代码。Runtime 使用受其适用条款及 [AlgoRover 服务条款](https://algorover.ai/terms/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_zh_cn)约束。
 
 ## 分发与发布记录
 

@@ -13,7 +13,7 @@
   <img src="./readme-assets/algorover-logo.png" alt="AlgoRover 로고" width="320">
 </picture>
 
-[웹사이트](https://algorover.ai) · [Live 가이드](https://algorover.ai/en/live/) · [전략 라이브러리](https://algorover.ai/en/strategies/) · [전략 검증 자료](https://algorover.ai/en/evidence/) · [보안](https://algorover.ai/en/security/) · [블로그](https://blog.algorover.ai/)
+[웹사이트](https://algorover.ai?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_ko) · [Live 가이드](https://algorover.ai/en/live/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_ko) · [전략 라이브러리](https://algorover.ai/en/strategies/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_ko) · [전략 검증 자료](https://algorover.ai/en/evidence/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_ko) · [보안](https://algorover.ai/en/security/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_ko) · [블로그](https://blog.algorover.ai/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_ko)
 
 [기능](#기능) · [빠른 시작](#빠른-시작) · [작업 흐름](#작업-흐름) · [호환성](#실행-요구-사항과-호환성) · [보안](#보안과-제어) · [자주 묻는 질문](#자주-묻는-질문) · [지원](#문서와-지원) · [라이선스](#라이선스)
 
@@ -44,7 +44,7 @@ AlgoRover Live는 공개 시장 데이터로 전략 탐색, 설정, 비교, 백�
 | 실거래 | ✓ |
 | 거래 인증 정보 | 필요한 경우 로컬에서 설정 |
 
-[AlgoRover Live 살펴보기](https://algorover.ai/en/live/)
+[AlgoRover Live 살펴보기](https://algorover.ai/en/live/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_ko)
 
 ## 무엇을 할 수 있나요?
 
@@ -212,7 +212,7 @@ AlgoRover Live를 설정하고 Dashboard를 연 다음 대화형 전략 안내�
 - Runtime 호환성은 운영체제와 배포 채널에 따라 달라집니다.
 - Live 로그인과 인증 정보 설정은 Dashboard에서 진행합니다.
 
-설치 전에 [Live 가이드](https://algorover.ai/en/live/)를 확인하세요.
+설치 전에 [Live 가이드](https://algorover.ai/en/live/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_ko)를 확인하세요.
 
 ### 거래소 호환성
 
@@ -244,7 +244,7 @@ AlgoRover Live를 설정하고 Dashboard를 연 다음 대화형 전략 안내�
 - 실거래를 시작하려면 사용자가 전략과 위험 설정을 확인하고 승인해야 합니다.
 - 자금은 사용자의 거래소 계정에 유지되며, AlgoRover는 사용자 자금을 수탁하지 않습니다.
 
-[보안 안내](https://algorover.ai/en/security/), [개인정보 처리방침](https://algorover.ai/privacy/), [서비스 약관](https://algorover.ai/terms/)을 확인하세요.
+[보안 안내](https://algorover.ai/en/security/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_ko), [개인정보 처리방침](https://algorover.ai/privacy/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_ko), [서비스 약관](https://algorover.ai/terms/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_ko)을 확인하세요.
 
 ## 자주 묻는 질문
 
@@ -264,11 +264,11 @@ AlgoRover Live를 설정하고 Dashboard를 연 다음 대화형 전략 안내�
 
 | 자료 | 용도 |
 | :--- | :--- |
-| [Live 가이드](https://algorover.ai/en/live/) | 모의거래와 실거래 실행 절차 |
-| [전략 라이브러리](https://algorover.ai/en/strategies/) | 전략 탐색, 비교, 설치 |
-| [전략 검증 자료](https://algorover.ai/en/evidence/) | 재현 가능한 연구와 스트레스 테스트 |
-| [보안](https://algorover.ai/en/security/) | 인증 정보, 데이터, 제어 범위 |
-| [블로그](https://blog.algorover.ai/) | 연구 방법과 예제 |
+| [Live 가이드](https://algorover.ai/en/live/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_ko) | 모의거래와 실거래 실행 절차 |
+| [전략 라이브러리](https://algorover.ai/en/strategies/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_ko) | 전략 탐색, 비교, 설치 |
+| [전략 검증 자료](https://algorover.ai/en/evidence/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_ko) | 재현 가능한 연구와 스트레스 테스트 |
+| [보안](https://algorover.ai/en/security/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_ko) | 인증 정보, 데이터, 제어 범위 |
+| [블로그](https://blog.algorover.ai/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_ko) | 연구 방법과 예제 |
 | [GitHub Issues](https://github.com/AlgoRover/algorover-hub/issues) | 설치 문제 및 플러그인 버그 |
 
 문제를 신고할 때는 플러그인 버전, AI 도구, 운영체제, 재현 단계, 민감한 정보를 제거한 오류 메시지를 포함하세요. 인증 정보, 토큰, 개인 계정 정보는 포함하지 마세요.
@@ -277,7 +277,7 @@ AlgoRover Live를 설정하고 Dashboard를 연 다음 대화형 전략 안내�
 
 플러그인 매니페스트, 설정 파일, 문서는 [Apache License 2.0](LICENSE)을 따릅니다. 정확한 적용 파일과 서드파티 고지는 [라이선스 범위](LICENSE-SCOPE.md)를 확인하세요.
 
-AlgoRover Runtime은 별도로 배포됩니다. 이 저장소의 라이선스 허용 범위에는 Runtime 소스 및 바이너리, 거래 및 백테스트 엔진, 플러그인에 포함된 `resolver.mjs`와 `bootstrap.mjs` 연동 코드가 포함되지 않습니다. Runtime 사용에는 해당 이용 조건과 [AlgoRover 서비스 약관](https://algorover.ai/terms/)이 적용됩니다.
+AlgoRover Runtime은 별도로 배포됩니다. 이 저장소의 라이선스 허용 범위에는 Runtime 소스 및 바이너리, 거래 및 백테스트 엔진, 플러그인에 포함된 `resolver.mjs`와 `bootstrap.mjs` 연동 코드가 포함되지 않습니다. Runtime 사용에는 해당 이용 조건과 [AlgoRover 서비스 약관](https://algorover.ai/terms/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_ko)이 적용됩니다.
 
 ## 배포 및 릴리스 기록
 

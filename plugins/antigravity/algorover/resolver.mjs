@@ -781,7 +781,7 @@ function liveDashboardTargetSchema() {
   return {
     type: "object",
     additionalProperties: false,
-    description: "One of {kind: \"strategy\", slug, version, content_sha256}, {kind: \"custom_strategy\", custom_id, revision (optional)}, {kind: \"page\", page: \"strategies\" | \"live\"} or {kind: \"trading_account\", venue, mode: \"demo\" | \"live\", instance_id (optional)} (the Live page at that account).",
+    description: "One of {kind: \"strategy\", slug, version, content_sha256}, {kind: \"custom_strategy\", custom_id, revision (optional)}, {kind: \"page\", page: \"strategies\" | \"live\"} or {kind: \"trading_account\", venue, mode: \"demo\" | \"live\", instance_id (optional)} (the Live page at that account; the paper trading account is venue \"PAPER\" with mode \"paper\").",
     properties: {
       ...strategy.properties,
       kind: { enum: ["strategy", "custom_strategy", "page", "trading_account"] },
@@ -789,7 +789,8 @@ function liveDashboardTargetSchema() {
       revision: { type: "integer", minimum: 1, maximum: 999999 },
       page: { enum: DASHBOARD_PAGES },
       venue: { type: "string", pattern: "^[A-Z][A-Z0-9_]{1,31}$" },
-      mode: { enum: ["demo", "live"] },
+      // "paper" goes only with venue "PAPER", the one paper trading account; checked in dashboardTarget.
+      mode: { enum: ["demo", "live", "paper"] },
       instance_id: { type: "string", pattern: "^si_[0-9a-z]{1,61}$" },
     },
     required: ["kind"],
@@ -821,7 +822,8 @@ function dashboardArguments(value) {
     const keys = Object.keys(target).sort().join(",");
     if ((keys !== "kind,mode,venue" && keys !== "instance_id,kind,mode,venue")
         || typeof target.venue !== "string" || !/^[A-Z][A-Z0-9_]{1,31}$/.test(target.venue)
-        || (target.mode !== "demo" && target.mode !== "live")
+        || !["demo", "live", "paper"].includes(target.mode)
+        || (target.mode === "paper") !== (target.venue === "PAPER")
         || (keys.startsWith("instance_id") && (typeof target.instance_id !== "string" || !/^si_[0-9a-z]{1,61}$/.test(target.instance_id)))) {
       throw new BridgeError("invalid_tool_call");
     }

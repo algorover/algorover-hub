@@ -14,6 +14,9 @@
           "minItems": 1,
           "type": "array"
         },
+        "cross_venue": {
+          "type": "boolean"
+        },
         "data_type": {
           "items": {
             "maxLength": 64,
@@ -456,6 +459,19 @@
                 "maxItems": 64,
                 "type": "array"
               },
+              "cross_venue": {
+                "additionalProperties": false,
+                "properties": {
+                  "execution": {
+                    "const": "target_positions",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "execution"
+                ],
+                "type": "object"
+              },
               "data_types": {
                 "items": {
                   "maxLength": 64,
@@ -500,6 +516,15 @@
                     "type": "null"
                   }
                 ]
+              },
+              "required_venues": {
+                "items": {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "minItems": 2,
+                "type": "array"
               },
               "risk_profile": {
                 "anyOf": [

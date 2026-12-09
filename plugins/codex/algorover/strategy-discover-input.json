@@ -27,6 +27,9 @@
           "minItems": 1,
           "type": "array"
         },
+        "cross_venue": {
+          "type": "boolean"
+        },
         "data_type": {
           "items": {
             "maxLength": 64,

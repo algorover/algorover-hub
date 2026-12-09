@@ -180,6 +180,11 @@ function classifyRuntimeCommand(executable, command) {
   if (/^(?:-(?:I|B|u)\s+)*-m\s+algorover_worker\.worker_main(?:\s|$)/u.test(args)) return "worker";
   if (/^(?:-(?:I|B|u)\s+)*-m\s+algorover\.tradingd(?:\s|$)/u.test(args)) return "tradingd";
   if (/^(?:-(?:I|B|u)\s+)*-m\s+algorover\.trading_engine(?:\s|$)/u.test(args)) return "engine";
+  // Paper trading: the paper account's engine, started by the trading service like any account engine, and the
+  // runner it starts for each instance. Both are stopped with the service.
+  if (/^(?:-(?:I|B|u)\s+)*-m\s+algorover\.paper_engine(?:\.runner)?(?:\s|$)/u.test(args)) return "engine";
+  // The coordinator of a strategy group: started by the trading service like an engine, and stopped with it.
+  if (/^(?:-(?:I|B|u)\s+)*-m\s+algorover\.coordinator(?:\s|$)/u.test(args)) return "coordinator";
   // Runtimes installed before the Live entry was renamed still run `_serve_unmanaged_for_test`;
   // upgrades must recognize their Dashboards to stop them.
   if (/^(?:-(?:I|B|u)\s+)*-c\s+["']?from algorover\.dashboard\.http import (?:serve|_serve_unmanaged_for_test)(?:\s|;|$)/u.test(args)) return "dashboard";
@@ -261,8 +266,9 @@ function managedTradingProcesses({ pid, runtimes, stateRoot, environment, birthO
   const runtime = runtimes.find(item => supervisor && classifyRuntimeCommand(item.python, supervisor.command) === "tradingd");
   if (!runtime || !new RegExp(` -m algorover\\.tradingd --environment ${environment}$`, "u").test(supervisor.command))
     throw processFailure("runtime_process_identity_unverified");
+  const roleOf = entry => entry.pid === pid ? "tradingd" : classifyRuntimeCommand(runtime.python, entry.command);
   const selected = [supervisor, ...entries.filter(entry => entry.parent === pid
-    && classifyRuntimeCommand(runtime.python, entry.command) === "engine")];
+    && ["engine", "coordinator"].includes(roleOf(entry)))];
   const births = new Map(selected.map(entry => [entry.pid, birthOf(entry.pid)]));
   // One rescan covers the whole set, so the system process table is not scanned repeatedly as the number of accounts grows.
   const refreshed = new Map(inventory({ executables: [runtime.python] }).map(entry => [entry.pid, entry]));
@@ -274,7 +280,7 @@ function managedTradingProcesses({ pid, runtimes, stateRoot, environment, birthO
     if (!birth || birthOf(entry.pid) !== birth || scope.ALGOROVER_HOME !== stateRoot
         || scope.ALGOROVER_RUNTIME_ID !== runtime.runtimeId || current?.command !== entry.command
         || current.parent !== entry.parent) throw processFailure("runtime_process_identity_unverified");
-    return { pid: entry.pid, birth, role: entry.pid === pid ? "tradingd" : "engine" };
+    return { pid: entry.pid, birth, role: roleOf(entry) };
   });
 }
 
@@ -783,7 +789,7 @@ export const RUNTIME_PROBE_TIMEOUT_MS = 300_000;
 // removed from the start path); the budget still covers a slow machine's Python imports.
 export const HOST_START_TIMEOUT_MS = 90_000;
 const DEFAULT_HOST_PORT = 0;
-const BOOTSTRAP_PRODUCT_VERSION = "0.0.21";
+const BOOTSTRAP_PRODUCT_VERSION = "0.1.1";
 const PRODUCTION_MARKETPLACE_ORIGIN = "https://api.algorover.ai";
 const LOCAL_MARKETPLACE_ORIGIN = "http://127.0.0.1:18080";
 // Finder/Explorer may materialize these files while a Runtime state directory
@@ -1982,7 +1988,7 @@ async function forwardUpgrade({ home, stateRoot, pluginStateRoot, liveStateRoot,
       const trading = tradingAffected ? await tradingdCommand(home, ["--status"]) : null;
       // Losing IPC contact does not mean there is no trading; an upgrade must not skip the work check and automatically replace a live service.
       if (tradingAffected && !trading?.running && (serviceManager(home, product, environmentName).active("tradingd")
-          || (old && runtimeProcessesByRole({ python: old.python, roles: ["tradingd", "engine"], birthOf: processBirth }).length)))
+          || (old && runtimeProcessesByRole({ python: old.python, roles: ["tradingd", "engine", "coordinator"], birthOf: processBirth }).length)))
         fail("trading_engine_unresponsive", "Trading state is unknown; explicitly recover the trading service before upgrading");
       const legacy = await legacyTradingJobs(old, liveStateRoot);
       const running = legacy.jobs.filter((job) => job.runtime_in_use);
@@ -2970,7 +2976,7 @@ export async function serviceCommand({ action, kind, force, home, stateRoot, plu
         // The existing recovery from a failed drain keeps its cross-platform behavior; the new branch only handles the control channel wrongly reporting not_running.
         const runtime = await activeRuntime(stateRoot);
         const python = safeDestination(runtime.root, runtime.manifest.payload.python.executable);
-        processes = runtimeProcessesByRole({ python, roles: ["tradingd", "engine"], birthOf: processBirth });
+        processes = runtimeProcessesByRole({ python, roles: ["tradingd", "engine", "coordinator"], birthOf: processBirth });
       } else {
         processes = recovery({ home, stateRoot, liveStateRoot, environmentName, services });
       }

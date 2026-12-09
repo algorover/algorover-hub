@@ -1,7 +1,7 @@
 {
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "algorover",
-  "version": "0.0.21",
+  "version": "0.1.1",
   "description": "Lightweight router for the local AlgoRover Live Runtime Host.",
   "author": {
     "name": "AlgoRover"
