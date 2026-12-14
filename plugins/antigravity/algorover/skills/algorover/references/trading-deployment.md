@@ -17,11 +17,11 @@ that the system may end a strategy process if it runs out, then deploy if they s
 (nothing is refused).
 
 A cross-exchange (cross-venue) strategy trades several exchanges at once. It runs as one
-strategy group, one leg per exchange in that exchange's own account, and is deployed, stopped
-and deleted as a group from the Dashboard only: in chat, `trading.instance.prepare` answers
+strategy group, one leg per exchange in that exchange's own account, and is deployed, stopped,
+resumed and deleted as a group from the Dashboard only: in chat, `trading.instance.prepare` answers
 `cross_venue_dashboard_only` for it. Say so and offer to open the Dashboard (`dashboard.open`);
 do not try another exchange or mode instead. Its legs appear in each account's state as
-instances carrying `leg.group_id`; stopping or deleting one leg on its own is refused with
+instances carrying `leg.group_id`; stopping, resuming or deleting one leg on its own is refused with
 `group_member`.
 
 ## Steps

@@ -67,6 +67,11 @@ as part of it.
 5. Never present a guess as the cause, never ask for API keys or tokens, and never tell the
    user to edit or delete AlgoRover state files. If the user wants support, give them the
    reference IDs and the evidence lines, which are already redacted.
+6. When the cause stays unclassified, or the user asks whether others have hit the same
+   problem, the `agent-community` skill looks the error code up in AlgoRover's public
+   knowledge base and may offer to report the problem. Give it the error code and the
+   versions from the results above. It sends nothing before the user agrees to the exact
+   text.
 
 The `incident` card shows one failure or the recent ones ([In-chat cards](chat-cards.md)).
 Retrying a job, changing credentials, restarting an engine, cancelling orders, stopping a
