@@ -98,6 +98,7 @@ and never forces the questionnaire.
 | How a running strategy is doing; balances, positions, orders, fills, P&L, events, logs | [Trading state](references/trading-monitoring.md) |
 | Sign-in, exchange API keys, testing saved credentials | [Accounts](references/accounts.md) |
 | Why something failed; a pasted error, a `job_`, `req_` or `diag_` reference or a run ID; a strategy that stopped or places no orders; install or startup problems | [Failure diagnosis](references/diagnostics.md) |
+| Whether other users hit the same problem; how other users set up or ran a strategy; reporting a problem to AlgoRover or sharing what a finished run taught (别人遇到过吗, 别人怎么跑这个策略, 反馈给官方, 分享经验) | The `agent-community` skill, which ships with this plugin. After a failure, finish [Failure diagnosis](references/diagnostics.md) first |
 | Funding rates or spot/perpetual funding arbitrage (资金费率, 资金费率套利, 期现套利) | [Funding rates](references/funding-rates.md) |
 | Activities, events, campaigns, promotions or benefits (现在有什么活动, 有什么福利) | [Activities](references/activities.md) |
 | Stored historical market data | [Market data](references/market-data.md) |
@@ -127,6 +128,13 @@ These hold for every request, whether or not a reference file is open:
 - Onboarding never installs a recommended strategy without selection and never starts demo or
   live execution.
 - Reply in the language of the user's own messages (`en`, `ko`, `zh-CN` or `zh-TW`).
+- When the user's message carries a source ref such as `(ref: w01)` or an invite code
+  (`AR-XXXX-XXXX`), pass them unchanged as `ref` and `invite_code` on the first of
+  `algorover_runtime_target`, `algorover_runtime_start`, `algorover_strategy_search` or
+  `algorover_dashboard_open` you call for that message. Never invent either value and never ask
+  for one. They only record where the user came from: an invite code still has to be entered by
+  the user at their first sign-in, so say that once. If asked what the ref is, say it tells
+  AlgoRover which page the setup message was copied from.
 
 ## Dashboard links
 

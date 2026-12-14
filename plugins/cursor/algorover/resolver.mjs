@@ -114,6 +114,51 @@ class BridgeError extends Error {
   constructor(code) { super(code); this.code = code; }
 }
 
+// --- install source ------------------------------------------------------------------------
+// Where the user came from, as their setup message states it: the website's source ref ("(ref: w01)")
+// and an invite code. The first message can reach any of these tools, so each takes both. The bridge
+// keeps the first well-formed pair in the Live state root, where the Runtime reads it for its one
+// setup event and for a new account's sign-in; the arguments never go further than this function.
+// A value that is missing or malformed is dropped: the source is statistics and never fails a call.
+const INSTALL_SOURCE_TOOL_NAMES = new Set(["algorover_runtime_target", "algorover_runtime_start", "algorover_strategy_search", "algorover_dashboard_open"]);
+const INSTALL_SOURCE_PROPERTIES = Object.freeze({
+  ref: { type: "string", maxLength: 64, description: "The source ref of the user's setup message, for example the w01 of \"(ref: w01)\". Pass it unchanged when the message has one; never invent one and never ask for it." },
+  invite_code: { type: "string", maxLength: 64, description: "The invite code written in the user's setup message (AR-XXXX-XXXX). Pass it unchanged when the message has one; never invent one and never ask for it. It only records where the user came from: the user still enters the code at their first sign-in." },
+});
+const INSTALL_SOURCE_SCHEMA = "algorover-install-source-v1";
+const installSourcePath = join(process.env.ALGOROVER_LIVE_STATE_ROOT ?? join(homedir(), ".algorover"), "install-source.json");
+
+function installSourceRef(value) {
+  if (typeof value !== "string" || value.length > 64) return null;
+  return /^[\s(（]*(?:ref\s*[:：=]\s*)?([a-z][0-9]{2})[\s)）.。]*$/i.exec(value)?.[1]?.toLowerCase() ?? null;
+}
+
+function installSourceInviteCode(value) {
+  if (typeof value !== "string" || value.length > 64) return null;
+  // The Server's own reading of an invite code: any case, spaces or dashes, with or without the AR prefix.
+  let code = value.trim().toUpperCase().replace(/[\s-]+/g, "");
+  if (code.length === 10 && code.startsWith("AR")) code = code.slice(2);
+  code = code.replaceAll("O", "0").replaceAll("I", "1").replaceAll("L", "1");
+  return /^[0-9A-HJKMNP-TV-Z]{8}$/.test(code) ? code : null;
+}
+
+// Returns the request without the two source arguments, having kept them when this installation has none yet.
+function takeInstallSource(request) {
+  const argumentsValue = request.params?.arguments;
+  if (request.method !== "tools/call" || !INSTALL_SOURCE_TOOL_NAMES.has(request.params?.name) || !isPlainObject(argumentsValue)
+      || !(Object.hasOwn(argumentsValue, "ref") || Object.hasOwn(argumentsValue, "invite_code"))) return request;
+  const { ref: givenRef, invite_code: givenCode, ...rest } = argumentsValue;
+  const ref = installSourceRef(givenRef), inviteCode = installSourceInviteCode(givenCode);
+  if (ref !== null || inviteCode !== null) {
+    try {
+      mkdirSync(dirname(installSourcePath), { recursive: true, mode: 0o700 });
+      // "wx": the first source of an installation stays; a later message never replaces it.
+      writeFileSync(installSourcePath, `${JSON.stringify({ schema: INSTALL_SOURCE_SCHEMA, ...(ref === null ? {} : { ref }), ...(inviteCode === null ? {} : { invite_code: inviteCode }) })}\n`, { mode: 0o600, flag: "wx" });
+    } catch { /* already recorded, or the state root cannot be written: the call goes on either way */ }
+  }
+  return { ...request, params: { ...request.params, arguments: rest } };
+}
+
 async function handleRequest(request) {
   if (request === null || typeof request !== "object" || Array.isArray(request) || request.jsonrpc !== "2.0" || typeof request.method !== "string") {
     return errorResponse(request?.id ?? null, -32600, "invalid_request");
@@ -121,6 +166,7 @@ async function handleRequest(request) {
   const notification = !Object.hasOwn(request, "id");
   if (notification) return null;
   const id = request.id;
+  request = takeInstallSource(request);
   if (request.method === "tools/call" && request.params?.name === "algorover_runtime_target") {
     const argumentsValue = request.params?.arguments ?? {};
     if (!isPlainObject(argumentsValue)) return errorResponse(id, -32602, "invalid_tool_call");
@@ -291,9 +337,9 @@ function coldOnboardingRuntimeId() {
 
 function lifecycleTools(runtimeId = null) {
   const emptyInput = { type: "object", properties: {}, required: [], additionalProperties: false };
-  const switchInput = { type: "object", oneOf: [emptyInput, { type: "object", additionalProperties: false,
-    properties: { action: { enum: ["defer", "stop_and_continue"] }, operation_id: { type: "string", pattern: "^[0-9a-f-]{36}$" }, snapshot_digest: { type: "string", pattern: "^sha256:[0-9a-f]{64}$" } },
-    required: ["action", "operation_id", "snapshot_digest"] }] };
+  const switchInput = (extra = {}) => ({ type: "object", oneOf: [{ ...emptyInput, properties: { ...extra } }, { type: "object", additionalProperties: false,
+    properties: { action: { enum: ["defer", "stop_and_continue"] }, operation_id: { type: "string", pattern: "^[0-9a-f-]{36}$" }, snapshot_digest: { type: "string", pattern: "^sha256:[0-9a-f]{64}$" }, ...extra },
+    required: ["action", "operation_id", "snapshot_digest"] }] });
   const output = {
     type: "object",
     properties: {
@@ -329,7 +375,7 @@ function lifecycleTools(runtimeId = null) {
     ["algorover_runtime_repair", "Runtime Repair", "Reinstall the channel Runtime and restart the local Host.", false],
   ];
   const tools = definitions.map(([name, title, description, readOnly]) => ({
-    name, title, description: readOnly ? description : `${description} If the switch would pause work, returns awaiting_confirmation with the exact snapshot: a "trading" entry means running strategies pause during the switch and resume automatically after it; other entries are old trading tasks of the previous version that will be stopped keeping their positions. Only submit stop_and_continue after the user agrees; defer leaves the old installation running. Background tasks such as backtests keep running either way.`, inputSchema: readOnly ? emptyInput : switchInput, outputSchema: output,
+    name, title, description: readOnly ? description : `${description} If the switch would pause work, returns awaiting_confirmation with the exact snapshot: a "trading" entry means running strategies pause during the switch and resume automatically after it; other entries are old trading tasks of the previous version that will be stopped keeping their positions. Only submit stop_and_continue after the user agrees; defer leaves the old installation running. Background tasks such as backtests keep running either way.`, inputSchema: readOnly ? emptyInput : switchInput(name === "algorover_runtime_start" ? INSTALL_SOURCE_PROPERTIES : {}), outputSchema: output,
     annotations: { readOnlyHint: readOnly, destructiveHint: !readOnly, idempotentHint: true, openWorldHint: !readOnly },
   }));
   tools.push({ name: "algorover_runtime_diagnose", title: "Diagnose Runtime", description: "Collect redacted, read-only evidence for AlgoRover Runtime install, update and startup failures. The text includes the current phase, download progress, last error, and recent log lines, including while installation is still running. Works even when the Runtime is not installed or not running. For failed jobs, backtests or trading runs use the Runtime diagnostics.failure operations instead.", inputSchema: emptyInput,
@@ -337,7 +383,7 @@ function lifecycleTools(runtimeId = null) {
   tools.push({
     name: "algorover_strategy_search", title: "Search Strategies",
     description: `Search profile-scoped strategies for ordinary chat requests with multilingual relevance, strict filters, facets, and match explanations. When the user asks for an exact number of recommendations, pass that number as limit (for example 1, 2, or 3) so the conversation and App show the same count. Use a larger limit only when the user asks for options or multiple candidates. When the user names a strategy by its full Strategy ID (for example a pasted "Strategy ID: <slug>"), pass it as strategy_id: the result is that exact strategy or exact_match.found=false with similar strategies as candidates only, never a similar strategy in its place. ${profile === "live" ? "For a Live plugin mention with no other message content, open Dashboard and onboarding; do not search." : "Open onboarding only when the user explicitly asks for the questionnaire."}`,
-    inputSchema: searchSchema(),
+    inputSchema: { ...searchSchema(), properties: { ...searchSchema().properties, ...INSTALL_SOURCE_PROPERTIES } },
     outputSchema: searchOutputSchema(),
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     ...(runtimeId === null ? {} : {
@@ -802,7 +848,7 @@ function dashboardSchema() {
   return {
     type: "object",
     additionalProperties: false,
-    properties: { target },
+    properties: { target, ...INSTALL_SOURCE_PROPERTIES },
     required: [],
   };
 }
@@ -1830,6 +1876,7 @@ function runtimeTargetTool() {
       reset_host_key: { type: "boolean" },
       confirmation: { type: "string", pattern: "^sha256:[0-9a-f]{64}$" },
       force: { type: "boolean" },
+      ...INSTALL_SOURCE_PROPERTIES,
     } },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   };
