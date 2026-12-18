@@ -19,7 +19,10 @@
 
 [X / Twitter](https://x.com/AlgoRoverQuant) · [Discord](https://discord.gg/DvsA8gQ3Y) · [Telegram](https://t.me/+TGpYk0NlbD4zYTVk)
 
-![AlgoRover Dashboard와 전략 결과](./readme-assets/product-overview.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./readme-assets/marketplace-ko-dark.png">
+  <img src="./readme-assets/marketplace-ko-light.png" alt="AlgoRover Dashboard 전략 마켓">
+</picture>
 
 전략에 대한 질문을 설명하고 검증 자료를 확인한 뒤, 로컬 Dashboard에서 결과를 검토하세요.
 
@@ -97,16 +100,18 @@ AlgoRover Live로 이 전략이 선택한 거래소의 Demo 모드를 지원하�
 아래 문장을 AI 어시스턴트에게 보내세요.
 
 ```text
-Please add the plugin marketplace https://github.com/AlgoRover/algorover-hub and install AlgoRover Live for me. When it is installed, tell me how to reload the plugin and give me the exact first message to send.
+Please add the plugin marketplace https://github.com/AlgoRover/algorover-hub and install AlgoRover Live for me. When it is installed, give me the exact first message to send in a new chat.
 ```
 
 **이 설치를 수행하는 AI 어시스턴트라면:** 아래에서 해당 어시스턴트의 명령으로 설치하세요. "설치했습니다"라고만 답하면 사용자는 다음에 무엇을 해야 할지 알 수 없습니다. 명령이 성공한 뒤에는 사용자의 언어로 다음 세 가지를 반드시 답하세요.
 
-1. AlgoRover Live가 설치되었지만 현재 대화에서는 아직 활성화되지 않았다는 점과 활성화 방법: Claude Code에서는 `/reload-plugins`를 입력하거나 새 세션을 열고, Codex와 WorkBuddy에서는 새 대화를 시작하고, Cursor에서는 창을 다시 로드합니다.
+1. 설치가 완료되면 사용자에게 새 대화를 시작하라고 안내하세요.
 2. [첫 세션 시작](#첫-세션-시작)에 있는 첫 메시지를 그대로 알려 줍니다.
 3. 그 메시지가 하는 일: AlgoRover를 이 컴퓨터에서 실행할지 사용자의 VPS에서 실행할지 한 번 묻고, Runtime을 내려받고(수백 MB, 처음에는 몇 분 소요), Dashboard를 열고, 짧은 질문 일곱 개로 전략 세 개를 추천합니다. 사용자가 확인하기 전에는 어떤 거래도 시작되지 않습니다.
 
 현재 대화에서 셸로 플러그인 스크립트를 직접 실행해 AlgoRover를 시작하려 하지 마세요.
+
+[![AlgoRover 초대 혜택: 친구와 함께 전략 15일 체험](./readme-assets/invite-ko.webp)](https://blog.algorover.ai/ko/invite-friends-strategy-reward-ko/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_ko)
 
 ### Codex
 
@@ -130,7 +135,7 @@ Cursor 전용 플러그인 디렉터리를 사용하세요.
 | :--- | :--- |
 | AlgoRover Live | `plugins/cursor/algorover` |
 
-이 디렉터리를 Cursor의 로컬 플러그인 디렉터리에 복사한 뒤 창을 다시 로드하세요.
+이 디렉터리를 Cursor의 로컬 플러그인 디렉터리에 복사한 뒤 새 대화를 시작하세요.
 
 | 플랫폼 | 로컬 플러그인 디렉터리 |
 | :--- | :--- |
@@ -174,7 +179,7 @@ WorkBuddy 참고 사항:
    plugin list
    ```
 
-4. 사용자에게 WorkBuddy를 완전히 종료한 뒤 다시 열고 새 대화를 시작하라고 요청하세요. 그 전에는 플러그인이 로드되지 않습니다.
+4. WorkBuddy에서 새 대화를 시작하라고 안내하세요.
 
 어느 단계가 실패하거나 WorkBuddy가 명령을 막으면 거기서 멈추세요. 어느 단계가 실패했는지, 마켓플레이스와 플러그인이 지금 설치되어 있는지 알리고, 위의 두 가지 앱 내 단계를 사용자에게 안내하세요. 구성 디렉터리 아래 파일을 직접 수정하지 말고(WorkBuddy가 재시작할 때 되돌립니다), 설치 대신 셸에서 `resolver.mjs`를 실행하지 말고, 우회하려고 다른 명령줄을 설치하지 말고, 다른 어시스턴트에 플러그인을 설치하지 마세요.
 
@@ -182,7 +187,7 @@ WorkBuddy 참고 사항:
 
 ### 첫 세션 시작
 
-설치 후 플러그인을 다시 로드하거나 새 세션을 열고 다음과 같이 요청하세요.
+설치 후 새 대화를 시작하고 다음 메시지를 보내세요.
 
 ```text
 AlgoRover Live를 설정하고 Dashboard를 연 다음 대화형 전략 안내를 시작해줘. 거래는 시작하지 마.
@@ -202,6 +207,11 @@ AlgoRover Live를 설정하고 Dashboard를 연 다음 대화형 전략 안내�
 
 과거 결과와 시뮬레이션 결과는 미래 성과를 보장하지 않습니다.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./readme-assets/backtest-ko-dark.png">
+  <img src="./readme-assets/backtest-ko-light.png" alt="AlgoRover Dashboard의 백테스트 결과">
+</picture>
+
 ## 동작 방식
 
 | 구성 요소 | 역할 |
@@ -212,6 +222,11 @@ AlgoRover Live를 설정하고 Dashboard를 연 다음 대화형 전략 안내�
 | Dashboard | 설정, 결과 확인, 실행 제어 |
 
 이 저장소는 플러그인 배포용 마켓플레이스입니다. Runtime은 AlgoRover Live의 공개 배포 채널에서 별도로 다운로드됩니다.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./readme-assets/monitor-ko-dark.png">
+  <img src="./readme-assets/monitor-ko-light.png" alt="AlgoRover Dashboard의 실행 중인 전략 모니터링">
+</picture>
 
 ## 실행 요구 사항과 호환성
 
@@ -262,11 +277,11 @@ AlgoRover Live를 설정하고 Dashboard를 연 다음 대화형 전략 안내�
 
 ### 플러그인을 설치했는데 Runtime을 사용할 수 없어요.
 
-플러그인을 다시 로드하거나 새 세션을 연 다음 AlgoRover 설정을 요청하세요. 호스트가 로컬 프로세스를 지원하는지, 사용 중인 플랫폼이 지원되는지 확인하세요.
+새 대화를 시작한 다음 AlgoRover 설정을 요청하세요. 호스트가 로컬 프로세스를 지원하는지, 사용 중인 플랫폼이 지원되는지 확인하세요.
 
 ### `runtime_identity_incompatible`은 무슨 뜻인가요?
 
-플러그인을 업데이트하고 세션을 다시 로드하세요. Runtime 복구로는 플러그인에 바인딩된 Runtime 식별 정보를 변경할 수 없습니다.
+플러그인을 업데이트하고 새 대화를 시작하세요. Runtime 복구로는 플러그인에 바인딩된 Runtime 식별 정보를 변경할 수 없습니다.
 
 ## 문서와 지원
 

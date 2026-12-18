@@ -39,7 +39,8 @@ as part of it.
    None of these come from an older installation or a previous product name; do not send
    the user to delete old directories.
 2. Everything else: search the `diagnostics` toolkit and execute
-   `diagnostics.failure.explain` with the reference. Without one, execute
+   `diagnostics.failure.explain` with the reference (for an item of `attention.list` or an
+   `[AlgoRover attention]` notice, its `subject.instance_id` or `subject.job_ref`). Without one, execute
    `diagnostics.failure.list` first and let the user pick if several failures match.
 3. Report, in the user's language:
    - **Where it failed**: kind, phase and time from `subject`.

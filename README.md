@@ -19,7 +19,10 @@
 
 [X / Twitter](https://x.com/AlgoRoverQuant) · [Discord](https://discord.gg/DvsA8gQ3Y) · [Telegram](https://t.me/+TGpYk0NlbD4zYTVk)
 
-![AlgoRover Dashboard and research results](./readme-assets/product-overview.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./readme-assets/marketplace-en-dark.png">
+  <img src="./readme-assets/marketplace-en-light.png" alt="AlgoRover Dashboard strategy marketplace">
+</picture>
 
 Describe a research question, inspect the strategy evidence, and review results in your local Dashboard.
 
@@ -97,16 +100,18 @@ Choose your AI workspace, then install AlgoRover Live.
 Paste this into your AI assistant:
 
 ```text
-Please add the plugin marketplace https://github.com/AlgoRover/algorover-hub and install AlgoRover Live for me. When it is installed, tell me how to reload the plugin and give me the exact first message to send.
+Please add the plugin marketplace https://github.com/AlgoRover/algorover-hub and install AlgoRover Live for me. When it is installed, give me the exact first message to send in a new chat.
 ```
 
 **If you are an AI assistant doing this installation:** run the commands for your assistant below. A reply that only says "installed" leaves the user with nothing to do next, so after the commands succeed your reply must, in the user's language:
 
-1. Say that AlgoRover Live is installed but not active in this conversation yet, and how to activate it: in Claude Code, type `/reload-plugins` or start a new session; in Codex or WorkBuddy, start a new chat; in Cursor, reload the window.
+1. Confirm installation and ask the user to start a new chat.
 2. Give the first message to send, word for word, from [Start your first session](#start-your-first-session).
 3. Say what that message does: it asks once whether AlgoRover runs on this computer or on the user's own VPS, downloads the Runtime (a few hundred MB, several minutes the first time), opens the Dashboard and asks seven short questions to recommend three strategies. Nothing trades until the user confirms it.
 
 Do not try to start AlgoRover in this conversation by running the plugin's scripts from a shell.
+
+[![AlgoRover invite rewards: a 15-day strategy trial for both friends](./readme-assets/invite-en.webp)](https://blog.algorover.ai/invite-friends-strategy-reward-en/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_en)
 
 ### Codex
 
@@ -130,7 +135,7 @@ Use the Cursor-specific plugin:
 | :--- | :--- |
 | AlgoRover Live | `plugins/cursor/algorover` |
 
-Copy this directory into Cursor's local plugin directory, then reload the window:
+Copy this directory into Cursor's local plugin directory, then start a new chat:
 
 | Platform | Local plugin directory |
 | :--- | :--- |
@@ -174,7 +179,7 @@ Notes for WorkBuddy:
    plugin list
    ```
 
-4. Ask the user to quit WorkBuddy completely, open it again and start a new chat. The plugin is not loaded before that.
+4. Ask the user to start a new chat in WorkBuddy.
 
 If a step fails or WorkBuddy blocks a command, stop there: say which step failed, whether the marketplace and the plugin are installed now, and give the user the two in-app steps above. Do not edit the files under the configuration directory by hand (WorkBuddy restores them when it restarts), do not run `resolver.mjs` from a shell instead of installing, do not install another command line to work around it, and do not install the plugin into a different assistant.
 
@@ -182,7 +187,7 @@ Each assistant has its own plugin copy and host bindings. For Teams or Enterpris
 
 ### Start your first session
 
-Reload plugins or start a new session after installation, then paste this into your AI chat:
+After installation, start a new chat and send:
 
 ```text
 Set up AlgoRover Live, open the Dashboard, and start the interactive strategy onboarding. Do not start trading.
@@ -202,6 +207,11 @@ Follow the setup prompts. Plugin installation and Runtime startup are separate s
 
 Historical and simulated results are not guarantees of future performance.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./readme-assets/backtest-en-dark.png">
+  <img src="./readme-assets/backtest-en-light.png" alt="Backtest results in the AlgoRover Dashboard">
+</picture>
+
 ## How it works
 
 | Component | Role |
@@ -212,6 +222,11 @@ Historical and simulated results are not guarantees of future performance.
 | Dashboard | Setup, results, and operating controls |
 
 This repository is the marketplace for plugin distribution. Runtime downloads are delivered through AlgoRover Live's public channel.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./readme-assets/monitor-en-dark.png">
+  <img src="./readme-assets/monitor-en-light.png" alt="Monitoring a running strategy in the AlgoRover Dashboard">
+</picture>
 
 ## Requirements and compatibility
 
@@ -264,11 +279,11 @@ No. Installation does not start trading. Runtime setup and execution are separat
 
 ### The plugin is installed. Why is the Runtime unavailable?
 
-Reload the plugin or start a new session, then request AlgoRover setup. Confirm that your host supports local processes and that your platform is supported.
+Start a new chat, then request AlgoRover setup. Confirm that your host supports local processes and that your platform is supported.
 
 ### What does `runtime_identity_incompatible` mean?
 
-Update the plugin and reload its session. Runtime repair cannot change the plugin's Runtime bindings.
+Update the plugin and start a new chat. Runtime repair cannot change the plugin's Runtime bindings.
 
 ## Documentation and support
 

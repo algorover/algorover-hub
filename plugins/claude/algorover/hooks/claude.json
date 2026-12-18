@@ -1,0 +1,17 @@
+{
+  "description": "AlgoRover Live: when a conversation starts, add the attention notice kept by the AlgoRover Runtime on this computer (reads one local file).",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/attention.mjs"],
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

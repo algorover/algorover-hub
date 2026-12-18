@@ -19,7 +19,10 @@
 
 [X / Twitter](https://x.com/AlgoRoverQuant) · [Discord](https://discord.gg/DvsA8gQ3Y) · [Telegram](https://t.me/+TGpYk0NlbD4zYTVk)
 
-![AlgoRover Dashboard 和策略结果](./readme-assets/product-overview.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./readme-assets/marketplace-zh-dark.png">
+  <img src="./readme-assets/marketplace-zh-light.png" alt="AlgoRover Dashboard 的策略广场">
+</picture>
 
 描述你的策略问题，检查策略证据，并在本地 Dashboard 中查看结果。
 
@@ -97,16 +100,18 @@ AlgoRover Live 使用公开市场数据进行策略发现、配置、比较和�
 把下面这句话发给你的 AI 助手：
 
 ```text
-Please add the plugin marketplace https://github.com/AlgoRover/algorover-hub and install AlgoRover Live for me. When it is installed, tell me how to reload the plugin and give me the exact first message to send.
+Please add the plugin marketplace https://github.com/AlgoRover/algorover-hub and install AlgoRover Live for me. When it is installed, give me the exact first message to send in a new chat.
 ```
 
 **如果你是正在执行安装的 AI 助手：** 按下面对应助手的命令安装。只回复“已安装”会让用户不知道下一步做什么，所以命令成功后，你的回复必须用用户的语言做到以下三点：
 
-1. 说明 AlgoRover Live 已安装，但在当前对话里还没有生效，并告诉用户怎么让它生效：Claude Code 输入 `/reload-plugins` 或新开会话；Codex 和 WorkBuddy 新建对话；Cursor 重新加载窗口。
+1. 请告诉用户安装已完成，并请用户新建对话。
 2. 原样给出[开始第一次会话](#开始第一次会话)里的那句话，让用户发送。
 3. 说明这句话会做什么：先问一次 AlgoRover 运行在这台电脑还是用户自己的 VPS，下载 Runtime（几百 MB，首次需要几分钟），打开 Dashboard，再用七个简短问题推荐三个策略。用户确认之前不会有任何交易。
 
 不要在当前对话里用命令行直接运行插件脚本来启动 AlgoRover。
+
+[![AlgoRover 邀请奖励：双方各得 15 天策略体验](./readme-assets/invite-zh.webp)](https://blog.algorover.ai/zh/invite-friends-strategy-reward/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_zh_cn)
 
 ### Codex
 
@@ -130,7 +135,7 @@ claude plugin install algorover@algorover
 | :--- | :--- |
 | AlgoRover Live | `plugins/cursor/algorover` |
 
-将此目录复制到 Cursor 本地插件目录，随后重新加载窗口：
+将此目录复制到 Cursor 本地插件目录，随后新建对话：
 
 | 平台 | 本地插件目录 |
 | :--- | :--- |
@@ -174,7 +179,7 @@ WorkBuddy 注意事项：
    plugin list
    ```
 
-4. 请用户完全退出 WorkBuddy，重新打开并新建对话。在此之前插件不会加载。
+4. 请用户在 WorkBuddy 中新建对话。
 
 任何一步失败，或 WorkBuddy 拦截了命令，就停在那里：说明是哪一步失败、市场和插件现在是否已安装，并把上面两步界面操作交给用户。不要手工修改配置目录下的文件（WorkBuddy 重启时会还原），不要用命令行直接运行 `resolver.mjs` 代替安装，不要为了绕过而另装一套命令行，也不要把插件装到别的助手里。
 
@@ -182,7 +187,7 @@ WorkBuddy 注意事项：
 
 ### 开始第一次会话
 
-安装后重新加载插件或新建会话，然后发送：
+安装后新建对话，然后发送：
 
 ```text
 启动 AlgoRover Live，打开 Dashboard，并开始交互式策略引导。不要启动交易。
@@ -202,6 +207,11 @@ WorkBuddy 注意事项：
 
 历史与模拟结果不保证未来表现。
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./readme-assets/backtest-zh-dark.png">
+  <img src="./readme-assets/backtest-zh-light.png" alt="AlgoRover Dashboard 的策略回测结果">
+</picture>
+
 ## 工作原理
 
 | 组件 | 用途 |
@@ -212,6 +222,11 @@ WorkBuddy 注意事项：
 | Dashboard | 设置、查看结果和运行控制 |
 
 本仓库用于分发插件。Runtime 通过 AlgoRover Live 的公开发布通道单独下载。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./readme-assets/monitor-zh-dark.png">
+  <img src="./readme-assets/monitor-zh-light.png" alt="AlgoRover Dashboard 的运行监测">
+</picture>
 
 ## 运行要求与兼容性
 
@@ -262,11 +277,11 @@ WorkBuddy 注意事项：
 
 ### 已安装插件，为什么 Runtime 仍不可用？
 
-重新加载插件或新建会话，然后请求启动 AlgoRover。确认宿主支持本地进程，且你的平台受到支持。
+新建对话，然后请求启动 AlgoRover。确认宿主支持本地进程，且你的平台受到支持。
 
 ### `runtime_identity_incompatible` 是什么意思？
 
-更新插件并重新加载会话。修复 Runtime 无法改变插件绑定的 Runtime 身份。
+更新插件并新建对话。修复 Runtime 无法改变插件绑定的 Runtime 身份。
 
 ## 文档与支持
 
