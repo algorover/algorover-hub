@@ -68,7 +68,9 @@ Route one user outcome at a time:
 
 After an attended result is presented, stop and wait for the App. App submit invokes the
 stored exact Owner call once; do not replay the original Execute as confirmation. Continue
-only from a later status/result read.
+only from a later status/result read. The one exception is a start, stop or resume on a
+trading account the user gave an AI unattended execution grant: it answers in the call
+([Unattended trading](references/unattended-trading.md)).
 
 The local MCP route and bearer are created in an owner-private staged copy by the Runtime
 Host. If the connection is unavailable, report that the Runtime/Host must be started
@@ -95,6 +97,7 @@ and never forces the questionnaire.
 | Show a card in the conversation | [In-chat cards](references/chat-cards.md) |
 | Deploy a strategy to a demo or live account | [Trading deployment](references/trading-deployment.md) |
 | Stop, resume, halt, flatten, adopt or delete an instance | [Trading actions](references/trading-actions.md) |
+| Let the AI choose, switch or rotate strategies by itself; unattended or long-running trading; why a start, stop or resume did or did not wait for a confirmation (无人值守, 自动切换策略, 不用我点确认, AI 自动执行) | [Unattended trading](references/unattended-trading.md) |
 | How a running strategy is doing; balances, positions, orders, fills, P&L, events, logs | [Trading state](references/trading-monitoring.md) |
 | What needs attention now; whether anything failed or stopped while the user was away; a tool result that ends with an `[AlgoRover attention]` notice | [Trading state](references/trading-monitoring.md), section "What needs attention" |
 | Sign-in, exchange API keys, testing saved credentials | [Accounts](references/accounts.md) |
@@ -114,6 +117,10 @@ These hold for every request, whether or not a reference file is open:
 - Stopping keeps the position by default; flattening needs the user's explicit choice. Never
   guess the target of a deploy, stop or flatten, and never stop strategies, cancel orders or
   close positions on your own to make something else possible.
+- The only exception to the two rules above: on a trading account with an AI unattended
+  execution grant, and only when the user asked you to choose and switch strategies yourself,
+  follow [Unattended trading](references/unattended-trading.md). A grant alone is not a request
+  to trade, and only the user gives one, in the Dashboard.
 - Login is Dashboard-only. Never start Device Authorization, never ask for API keys, tokens or
   passwords to be pasted, and never put credentials in tool arguments or prose. The only
   exception is the VPS login the user gives for `deploy_to_vps`: pass it to that tool and never

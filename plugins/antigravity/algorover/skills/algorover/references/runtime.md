@@ -43,7 +43,8 @@ plugin-bound release. `previous_lifecycle`, including an earlier `host_start_tim
 to the previous release. Do not diagnose or restart that old Host before this start.
 When `state=awaiting_confirmation`, show `switch.jobs` and ask once: “暂不切换”
 (`defer`) or “暂停并继续升级” (`stop_and_continue`), translated into the user's
-language. A `kind: "trading"` entry means running strategies pause during the switch
+language. In an unattended run nobody answers: choose `defer` and report it
+([Unattended trading](unattended-trading.md)). A `kind: "trading"` entry means running strategies pause during the switch
 (positions and orders stay as they are) and resume automatically once the new version
 is ready. Other entries are trading tasks of the previous version; they are stopped
 keeping their positions, which does not cancel orders or close positions, and the new

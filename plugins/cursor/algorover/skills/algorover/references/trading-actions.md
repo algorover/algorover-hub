@@ -16,7 +16,7 @@ attribute block the instance until the user adopts or flattens them from the act
 
 ## Operations
 
-Read `trading.state.get` before changing an instance. Check the exchange, demo or live mode, instance, position ownership and current `actions`. When an operation requires confirmation, present the card returned by that execution. After submission, verify the effect in the state, command result or events.
+Read `trading.state.get` before changing an instance. Check the exchange, demo or live mode, instance, position ownership and current `actions`. When an operation requires confirmation (it answers `input_required`), present the card returned by that execution. A stop or resume on a trading account with an AI unattended execution grant answers with its outcome instead ([Unattended trading](unattended-trading.md)); halt, flatten, adopt, delete, rebind and restarts always wait for the user. After submission, verify the effect in the state, command result or events.
 
 | Request | Action and effect |
 | --- | --- |
