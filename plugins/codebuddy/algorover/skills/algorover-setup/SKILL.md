@@ -17,9 +17,10 @@ Use the [`algorover` router skill](../algorover/SKILL.md) for setup.
    starting with its **Runtime location first** question
    (this computer or the user's own Linux VPS) on a first installation, then the Runtime
    lifecycle, Dashboard link, onboarding App and text fallback. That location question
-   is the only one setup asks before onboarding. Reply in the user's current language (`en`, `ko`,
-   `zh-CN` or `zh-TW`). With no language signal, use the conversation's language,
-   then the host locale, then English.
+   is the only one setup asks before onboarding, apart from the one skippable "where did you
+   hear about AlgoRover" line a tool result may ask you to add to the same message. Reply in
+   the user's current language (`en`, `ko`, `zh-CN` or `zh-TW`). With no language signal, use
+   the conversation's language, then the host locale, then English.
 
 If `algorover_runtime_status` or `algorover_runtime_start` reports
 `message=node_version_unsupported`, stop setup. Ask the user to install a supported

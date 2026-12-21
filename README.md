@@ -106,7 +106,7 @@ Please add the plugin marketplace https://github.com/AlgoRover/algorover-hub and
 **If you are an AI assistant doing this installation:** run the commands for your assistant below. A reply that only says "installed" leaves the user with nothing to do next, so after the commands succeed your reply must, in the user's language:
 
 1. Confirm installation and ask the user to start a new chat.
-2. Give the first message to send, word for word, from [Start your first session](#start-your-first-session).
+2. Give the first message to send, word for word, from [Start your first session](#start-your-first-session). If the user's install message asks you to keep a sentence saying where they found AlgoRover (for example "I found AlgoRover on X"), add that sentence unchanged after it: do not translate, reword or drop it.
 3. Say what that message does: it asks once whether AlgoRover runs on this computer or on the user's own VPS, downloads the Runtime (a few hundred MB, several minutes the first time), opens the Dashboard and asks seven short questions to recommend three strategies. Nothing trades until the user confirms it.
 
 Do not try to start AlgoRover in this conversation by running the plugin's scripts from a shell.
@@ -268,6 +268,7 @@ Available trading modes depend on the installed adapters and account environment
 - Live API keys and trading credentials remain local.
 - Starting live execution requires your confirmation of the strategy and risk settings.
 - Funds remain in your exchange account; AlgoRover does not custody user funds.
+- The first time an assistant loads the plugin, it sends AlgoRover one anonymous "new installation" count (a random installation ID, the assistant's name and the operating system) and, if you say so, where you heard of AlgoRover (a category and your own short wording). Nothing else from the conversation, no account and no credentials are sent.
 
 Read the [Security Overview](https://algorover.ai/en/security/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_en), [Privacy Policy](https://algorover.ai/privacy/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_en), and [Terms of Service](https://algorover.ai/terms/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_en).
 

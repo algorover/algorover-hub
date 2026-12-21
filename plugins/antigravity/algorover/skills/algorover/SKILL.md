@@ -148,6 +148,15 @@ These hold for every request, whether or not a reference file is open:
   for one. They only record where the user came from: an invite code still has to be entered by
   the user at their first sign-in, so say that once. If asked what the ref is, say it tells
   AlgoRover which page the setup message was copied from.
+- When the user's message says where they heard of AlgoRover ("I found AlgoRover on X",
+  "朋友推荐的", "saw it in a Binance Square post"), pass it on the same call: `heard_channel`
+  (the closest category) and `heard_from` (their own words, unchanged and untranslated). Do
+  not comment on the sentence or repeat it back. Ask where they heard of AlgoRover only when a
+  tool result carries an `[AlgoRover install source]` note, once, inside the reply you were
+  already writing, saying it can be skipped; pass the answer on your next AlgoRover tool call.
+  Never guess a source, never ask twice, and never hold up what the user asked for over it.
+  If asked why, say it tells AlgoRover which channels bring people; it is recorded without an
+  account.
 
 ## Dashboard links
 
