@@ -4,7 +4,7 @@
 >
 > 4,000개 이상의 트레이딩 전략을 탐색하고, AI 대화로 전략을 수정하며, 재현 가능한 백테스트와 거래소 모의거래, 사용자가 승인한 실거래를 실행할 수 있습니다.
 >
-> **인증 정보:** API 키는 로컬에 보관됩니다. **Runtime:** 사용자 컴퓨터 또는 본인 소유 VPS에서 실행합니다. **라이선스:** 플러그인 매니페스트, 설정, 문서는 Apache-2.0 라이선스이며 Runtime은 별도로 배포됩니다.
+> **인증 정보:** API 키는 로컬에 보관됩니다. **Runtime:** 사용자 컴퓨터 또는 본인 소유 클라우드 서버에서 실행합니다. **라이선스:** 플러그인 매니페스트, 설정, 문서는 Apache-2.0 라이선스이며 Runtime은 별도로 배포됩니다.
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [한국어](README.ko.md)
 
@@ -98,8 +98,8 @@ Please add the plugin marketplace https://github.com/AlgoRover/algorover-hub and
 **이 설치를 수행하는 AI 어시스턴트라면:** 아래에서 해당 어시스턴트의 명령으로 설치하세요. "설치했습니다"라고만 답하면 사용자는 다음에 무엇을 해야 할지 알 수 없습니다. 명령이 성공한 뒤에는 사용자의 언어로 다음 세 가지를 반드시 답하세요.
 
 1. 설치가 완료되면 사용자에게 새 대화를 시작하라고 안내하세요.
-2. [첫 세션 시작](#첫-세션-시작)에 있는 첫 메시지를 그대로 알려 줍니다.
-3. 그 메시지가 하는 일: AlgoRover를 이 컴퓨터에서 실행할지 사용자의 VPS에서 실행할지 한 번 묻고, Runtime을 내려받고(수백 MB, 처음에는 몇 분 소요), Dashboard를 열고, 짧은 질문 일곱 개로 전략 세 개를 추천합니다. 사용자가 확인하기 전에는 어떤 거래도 시작되지 않습니다.
+2. [첫 세션 시작](#첫-세션-시작)에 있는 첫 메시지를 그대로 알려 줍니다. 사용자의 설치 메시지가 AlgoRover를 어디서 알게 되었는지 말하는 문장(예: "X에서 AlgoRover를 봤어요")을 남겨 달라고 요청했다면, 그 문장을 첫 메시지 뒤에 그대로 붙이세요. 번역하거나 고쳐 쓰거나 빼지 마세요.
+3. 그 메시지가 하는 일: AlgoRover를 이 컴퓨터에서 실행할지 사용자의 클라우드 서버에서 실행할지 한 번 묻고, Runtime을 내려받고(수백 MB, 처음에는 몇 분 소요), Dashboard를 열고, 짧은 질문 일곱 개로 전략 세 개를 추천합니다. 사용자가 확인하기 전에는 어떤 거래도 시작되지 않습니다.
 
 현재 대화에서 셸로 플러그인 스크립트를 직접 실행해 AlgoRover를 시작하려 하지 마세요.
 
@@ -258,6 +258,7 @@ AlgoRover Live를 설정하고 Dashboard를 연 다음 대화형 전략 안내�
 - Live API 키와 거래 인증 정보는 로컬에 보관됩니다.
 - 실거래를 시작하려면 사용자가 전략과 위험 설정을 확인하고 승인해야 합니다.
 - 자금은 사용자의 거래소 계정에 유지되며, AlgoRover는 사용자 자금을 수탁하지 않습니다.
+- 어시스턴트가 플러그인을 처음 불러올 때 익명의 "새 설치" 집계 한 건(무작위 설치 ID, 어시스턴트 이름, 운영 체제)을 AlgoRover로 보내며, AlgoRover를 어디서 알게 되었는지 말한 경우 그 내용(분류와 사용자가 쓴 짧은 표현)도 보냅니다. 대화의 다른 내용, 계정, 인증 정보는 보내지 않습니다.
 
 [보안 안내](https://algorover.ai/en/security/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_ko), [개인정보 처리방침](https://algorover.ai/privacy/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_ko), [서비스 약관](https://algorover.ai/terms/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_ko)을 확인하세요.
 
@@ -302,7 +303,7 @@ README 이미지는 `readme-assets/`에, 플러그인 아이콘은 각 플러그
 
 ## 플러그인 유지 관리
 
-각 `plugins/<assistant>/algorover` 디렉터리는 해당 AI 도구만 지원합니다. 해당 도구의 매니페스트와 MCP 실행 설정만 유지하고, resolver와 VPS 복사 목록에서도 같은 매니페스트를 읽어야 합니다. 스킬 문서에는 해당 AI 도구의 이름을 사용하세요. Runtime 코드, 탐색 스키마, 배포 바인딩, 아이콘은 AI 도구 간에 공유할 수 있습니다. 마켓플레이스와 릴리스 기록에는 `algorover` Live 플러그인만 배포합니다.
+각 `plugins/<assistant>/algorover` 디렉터리는 해당 AI 도구만 지원합니다. 해당 도구의 매니페스트와 MCP 실행 설정만 유지하고, resolver와 클라우드 서버 복사 목록에서도 같은 매니페스트를 읽어야 합니다. 스킬 문서에는 해당 AI 도구의 이름을 사용하세요. Runtime 코드, 탐색 스키마, 배포 바인딩, 아이콘은 AI 도구 간에 공유할 수 있습니다. 마켓플레이스와 릴리스 기록에는 `algorover` Live 플러그인만 배포합니다.
 
 생성기가 게시할 때 이 규칙을 적용합니다. 이 저장소의 파일은 모두 생성된 것이므로 플러그인 사본, 마켓플레이스 목록, `release.json`, README를 여기서 직접 수정하지 마세요. 게시된 내용을 검증하려면 다음을 실행하세요.
 

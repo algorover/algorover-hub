@@ -4,7 +4,7 @@
 >
 > 探索 4,000+ 交易策略，通过 AI 对话调整策略，运行可复现回测、交易所模拟交易，以及经用户确认的实盘交易。
 >
-> **凭证：** API 密钥保留在本地。**Runtime：** 可运行在你的电脑或自有 VPS 上。**许可：** 插件清单、配置和文档采用 Apache-2.0 许可；Runtime 单独分发。
+> **凭证：** API 密钥保留在本地。**Runtime：** 可运行在你的电脑或自有云主机上。**许可：** 插件清单、配置和文档采用 Apache-2.0 许可；Runtime 单独分发。
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [한국어](README.ko.md)
 
@@ -98,8 +98,8 @@ Please add the plugin marketplace https://github.com/AlgoRover/algorover-hub and
 **如果你是正在执行安装的 AI 助手：** 按下面对应助手的命令安装。只回复“已安装”会让用户不知道下一步做什么，所以命令成功后，你的回复必须用用户的语言做到以下三点：
 
 1. 请告诉用户安装已完成，并请用户新建对话。
-2. 原样给出[开始第一次会话](#开始第一次会话)里的那句话，让用户发送。
-3. 说明这句话会做什么：先问一次 AlgoRover 运行在这台电脑还是用户自己的 VPS，下载 Runtime（几百 MB，首次需要几分钟），打开 Dashboard，再用七个简短问题推荐三个策略。用户确认之前不会有任何交易。
+2. 原样给出[开始第一次会话](#开始第一次会话)里的那句话，让用户发送。如果用户的安装消息要求保留一句说明从哪里知道 AlgoRover 的话（例如“我在 X 上看到了 AlgoRover”），把那句话原样接在后面：不要翻译、改写或省略。
+3. 说明这句话会做什么：先问一次 AlgoRover 运行在这台电脑还是用户自己的云主机，下载 Runtime（几百 MB，首次需要几分钟），打开 Dashboard，再用七个简短问题推荐三个策略。用户确认之前不会有任何交易。
 
 不要在当前对话里用命令行直接运行插件脚本来启动 AlgoRover。
 
@@ -258,6 +258,7 @@ WorkBuddy 注意事项：
 - Live API 密钥和交易凭证保留在本地。
 - 开始实盘交易前，需要你确认策略和风险设置。
 - 资金保留在你的交易所账户中，AlgoRover 不托管用户资金。
+- 助手第一次加载插件时，会向 AlgoRover 发送一条匿名的“新安装”计数（随机生成的安装编号、助手名称和操作系统）；如果你说了从哪里知道 AlgoRover，也会发送这一项（一个类别和你自己的简短原话）。对话里的其他内容、账户和凭证都不会发送。
 
 阅读[安全说明](https://algorover.ai/en/security/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_zh_cn)、[隐私政策](https://algorover.ai/privacy/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_zh_cn)和[服务条款](https://algorover.ai/terms/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_zh_cn)。
 
@@ -302,7 +303,7 @@ README 图片位于 `readme-assets/`，插件图标位于各插件的 `assets/`�
 
 ## 插件维护
 
-每个 `plugins/<assistant>/algorover` 目录仅服务于对应的助手。只保留该助手自己的插件清单与 MCP 启动配置；resolver 和 VPS 复制清单都应读取同一份清单。技能文档应使用对应助手的名称。Runtime 代码、发现协议、发布绑定与图标可以在助手间共用。各市场与发布记录仅分发 `algorover` Live 插件。
+每个 `plugins/<assistant>/algorover` 目录仅服务于对应的助手。只保留该助手自己的插件清单与 MCP 启动配置；resolver 和云主机复制清单都应读取同一份清单。技能文档应使用对应助手的名称。Runtime 代码、发现协议、发布绑定与图标可以在助手间共用。各市场与发布记录仅分发 `algorover` Live 插件。
 
 生成器在发布时应用这些规则；本仓库的文件都是生成的，不要在这里直接修改插件副本、市场清单、`release.json` 或这些 README。验证已发布的内容时运行：
 

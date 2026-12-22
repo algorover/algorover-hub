@@ -4,7 +4,7 @@
 >
 > Explore 4,000+ trading strategies, customize them through AI conversations, and run reproducible backtests, exchange demo trading, and user-approved live execution.
 >
-> **Credentials:** API keys stay local. **Runtime:** run on your computer or your own VPS. **Licensing:** plugin manifests, configuration, and documentation are licensed under Apache-2.0; the Runtime is distributed separately.
+> **Credentials:** API keys stay local. **Runtime:** run on your computer or your own cloud server. **Licensing:** plugin manifests, configuration, and documentation are licensed under Apache-2.0; the Runtime is distributed separately.
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [한국어](README.ko.md)
 
@@ -98,8 +98,8 @@ Please add the plugin marketplace https://github.com/AlgoRover/algorover-hub and
 **If you are an AI assistant doing this installation:** run the commands for your assistant below. A reply that only says "installed" leaves the user with nothing to do next, so after the commands succeed your reply must, in the user's language:
 
 1. Confirm installation and ask the user to start a new chat.
-2. Give the first message to send, word for word, from [Start your first session](#start-your-first-session).
-3. Say what that message does: it asks once whether AlgoRover runs on this computer or on the user's own VPS, downloads the Runtime (a few hundred MB, several minutes the first time), opens the Dashboard and asks seven short questions to recommend three strategies. Nothing trades until the user confirms it.
+2. Give the first message to send, word for word, from [Start your first session](#start-your-first-session). If the user's install message asks you to keep a sentence saying where they found AlgoRover (for example "I found AlgoRover on X"), add that sentence unchanged after it: do not translate, reword or drop it.
+3. Say what that message does: it asks once whether AlgoRover runs on this computer or on the user's own cloud server, downloads the Runtime (a few hundred MB, several minutes the first time), opens the Dashboard and asks seven short questions to recommend three strategies. Nothing trades until the user confirms it.
 
 Do not try to start AlgoRover in this conversation by running the plugin's scripts from a shell.
 
@@ -260,6 +260,7 @@ Available trading modes depend on the installed adapters and account environment
 - Live API keys and trading credentials remain local.
 - Starting live execution requires your confirmation of the strategy and risk settings.
 - Funds remain in your exchange account; AlgoRover does not custody user funds.
+- The first time an assistant loads the plugin, it sends AlgoRover one anonymous "new installation" count (a random installation ID, the assistant's name and the operating system) and, if you say so, where you heard of AlgoRover (a category and your own short wording). Nothing else from the conversation, no account and no credentials are sent.
 
 Read the [Security Overview](https://algorover.ai/en/security/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_en), [Privacy Policy](https://algorover.ai/privacy/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_en), and [Terms of Service](https://algorover.ai/terms/?utm_source=github&utm_medium=referral&utm_campaign=algorover-hub&utm_content=readme_en).
 
@@ -308,7 +309,7 @@ New installation marketplace ID: `algorover`.
 
 Each `plugins/<assistant>/algorover` directory serves only that assistant. Keep only
 its own plugin manifest, use its MCP launch configuration, and read that same manifest
-in the resolver and VPS copy list. Skills must name the assistant they ship with.
+in the resolver and cloud server copy list. Skills must name the assistant they ship with.
 Runtime code, discovery schemas, delivery bindings, and artwork can be shared across
 assistants. Publish only the `algorover` Live plugin in each marketplace and release record.
 

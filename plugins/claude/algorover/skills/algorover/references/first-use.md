@@ -12,8 +12,11 @@ Ordinary requests such as opening the Dashboard, checking a run or searching the
 must go directly to that outcome and must not force the questionnaire.
 
 **Runtime location first.** For the production plugin, before step 1 call
-`algorover_runtime_target` with `action: "status"`, together with the message's `ref` and
-`invite_code` when it has them ([Always](../SKILL.md#always)). Only when `placement` is `local` and
+`algorover_runtime_target` with `action: "status"`, together with the message's `ref`,
+`invite_code` and where the user says they heard of AlgoRover (`heard_channel`, `heard_from`)
+when it has them ([Always](../SKILL.md#always)). When the result carries an
+`[AlgoRover install source]` note, put its one question in the same message as the location
+question below; an answer to either one continues setup. Only when `placement` is `local` and
 `local_runtime_installed` is false (a first installation), ask once where AlgoRover should
 run and end the turn; an existing installation or a VPS placement is never asked. Put both
 choices in one message, in the user's language:

@@ -115,18 +115,28 @@ class BridgeError extends Error {
 }
 
 // --- install source ------------------------------------------------------------------------
-// Where the user came from, as their setup message states it: the website's source ref ("(ref: w01)")
-// and an invite code. The first message can reach any of these tools, so each takes both. The bridge
-// keeps the first well-formed pair in the Live state root, where the Runtime reads it for its one
-// setup event and for a new account's sign-in; the arguments never go further than this function.
+// Where the user came from. Two things, both read from what the user wrote and never guessed:
+// - the website's source ref ("(ref: w01)") and an invite code written in the setup message;
+// - where the user says they heard of AlgoRover (heard_channel, heard_from): a sentence a promotion
+//   asked them to keep in their first message ("I found AlgoRover on X"), or their answer to the one
+//   question this bridge has the assistant put to a new installation (withSourceQuestion).
+// The first message can reach any of these tools, so each takes all four arguments. The bridge keeps
+// them in the Live state root (install-source.json), each value once, where the Runtime reads them
+// for its setup event and a new account's sign-in; the arguments never go further than this bridge.
 // A value that is missing or malformed is dropped: the source is statistics and never fails a call.
 const INSTALL_SOURCE_TOOL_NAMES = new Set(["algorover_runtime_target", "algorover_runtime_start", "algorover_strategy_search", "algorover_dashboard_open"]);
+// The Server's answer set for "where did you hear about AlgoRover" (algorover-server src/install-source.ts).
+const HEARD_CHANNELS = Object.freeze(["exchange_square", "livestream", "community_group", "short_video", "social_forum", "search_or_ai", "github", "kol_or_friend", "website", "other"]);
+const HEARD_FROM_MAX = 64;
 const INSTALL_SOURCE_PROPERTIES = Object.freeze({
   ref: { type: "string", maxLength: 64, description: "The source ref of the user's setup message, for example the w01 of \"(ref: w01)\". Pass it unchanged when the message has one; never invent one and never ask for it." },
   invite_code: { type: "string", maxLength: 64, description: "The invite code written in the user's setup message (AR-XXXX-XXXX). Pass it unchanged when the message has one; never invent one and never ask for it. It only records where the user came from: the user still enters the code at their first sign-in." },
+  heard_channel: { enum: HEARD_CHANNELS, description: "Where the user says they first heard of AlgoRover: pass it when their message says so (for example \"I found AlgoRover on X\") or when they answer the question a tool result asked you to put. Choose the closest: exchange_square = an exchange's community feed such as Binance Square; livestream; community_group = a Telegram, Discord, WeChat, KakaoTalk or similar group; short_video = TikTok, Douyin, Shorts, Reels and the like; social_forum = X/Twitter, Reddit, Weibo and other social media or forums; search_or_ai = a search engine or an AI assistant's suggestion; github; kol_or_friend = a named creator, or a person they know; website = AlgoRover's own website or blog; other. Omit it when the user has not said; never guess." },
+  heard_from: { type: "string", maxLength: 200, description: "The user's own words for that, copied unchanged and untranslated, at most 64 characters, for example \"I found AlgoRover on X\" or \"朋友推荐的\". Keep the name of a creator, event or group when they gave one. Omit it when the user has not said; never invent it." },
 });
 const INSTALL_SOURCE_SCHEMA = "algorover-install-source-v1";
-const installSourcePath = join(process.env.ALGOROVER_LIVE_STATE_ROOT ?? join(homedir(), ".algorover"), "install-source.json");
+const liveStateRoot = process.env.ALGOROVER_LIVE_STATE_ROOT ?? join(homedir(), ".algorover");
+const installSourcePath = join(liveStateRoot, "install-source.json");
 
 function installSourceRef(value) {
   if (typeof value !== "string" || value.length > 64) return null;
@@ -142,24 +152,234 @@ function installSourceInviteCode(value) {
   return /^[0-9A-HJKMNP-TV-Z]{8}$/.test(code) ? code : null;
 }
 
-// Returns the request without the two source arguments, having kept them when this installation has none yet.
+function heardChannel(value) {
+  const channel = typeof value === "string" ? value.trim().toLowerCase() : null;
+  return HEARD_CHANNELS.includes(channel) ? channel : null;
+}
+
+// The user's words as the Server stores them: one line, cut to its length, and not kept at all when
+// they could be a contact (an email address, a link, a long number).
+function heardWords(value) {
+  if (typeof value !== "string") return null;
+  let words = "";
+  for (const character of value.replace(/[\s\x00-\x1f\x7f]+/g, " ").trim()) {
+    if (words.length + character.length > HEARD_FROM_MAX) break;
+    words += character;
+  }
+  words = words.trim();
+  return words && !/@|https?:\/\/|www\.|\d{7,}/i.test(words) ? words : null;
+}
+
+function readInstallSource() {
+  const value = readPrivateJson(installSourcePath, 4096);
+  return isPlainObject(value) && value.schema === INSTALL_SOURCE_SCHEMA ? value : { schema: INSTALL_SOURCE_SCHEMA };
+}
+
+function writeLiveStateJson(path, value) {
+  mkdirSync(liveStateRoot, { recursive: true, mode: 0o700 });
+  const temporary = `${path}.${process.pid}.${randomUUID()}.tmp`;
+  writeFileSync(temporary, `${JSON.stringify(value)}\n`, { mode: 0o600 });
+  renameSync(temporary, path);
+}
+
+// Returns the request without the source arguments, having kept each one this installation has none of yet.
 function takeInstallSource(request) {
   const argumentsValue = request.params?.arguments;
   if (request.method !== "tools/call" || !INSTALL_SOURCE_TOOL_NAMES.has(request.params?.name) || !isPlainObject(argumentsValue)
-      || !(Object.hasOwn(argumentsValue, "ref") || Object.hasOwn(argumentsValue, "invite_code"))) return request;
-  const { ref: givenRef, invite_code: givenCode, ...rest } = argumentsValue;
-  const ref = installSourceRef(givenRef), inviteCode = installSourceInviteCode(givenCode);
-  if (ref !== null || inviteCode !== null) {
-    try {
-      mkdirSync(dirname(installSourcePath), { recursive: true, mode: 0o700 });
-      // "wx": the first source of an installation stays; a later message never replaces it.
-      writeFileSync(installSourcePath, `${JSON.stringify({ schema: INSTALL_SOURCE_SCHEMA, ...(ref === null ? {} : { ref }), ...(inviteCode === null ? {} : { invite_code: inviteCode }) })}\n`, { mode: 0o600, flag: "wx" });
-    } catch { /* already recorded, or the state root cannot be written: the call goes on either way */ }
-  }
+      || !Object.keys(INSTALL_SOURCE_PROPERTIES).some((key) => Object.hasOwn(argumentsValue, key))) return request;
+  const { ref: givenRef, invite_code: givenCode, heard_channel: givenChannel, heard_from: givenWords, ...rest } = argumentsValue;
+  const given = { ref: installSourceRef(givenRef), invite_code: installSourceInviteCode(givenCode) };
+  const channel = heardChannel(givenChannel), words = heardWords(givenWords);
+  try {
+    const stored = readInstallSource();
+    const kept = { ...stored };
+    for (const [key, value] of Object.entries(given)) if (value !== null && stored[key] === undefined) kept[key] = value;
+    // What the user heard is one answer: once how it was come by is recorded, nothing replaces it.
+    const heard = stored.heard_how === undefined && (channel !== null || words !== null);
+    if (heard) Object.assign(kept, channel === null ? {} : { heard_channel: channel }, words === null ? {} : { heard_from: words },
+      { heard_how: stored.asked > 0 ? "asked" : "stated" });
+    if (Object.keys(kept).length > Object.keys(stored).length) {
+      writeLiveStateJson(installSourcePath, kept);
+      if (heard) sourceSettled();
+    }
+  } catch { /* the state root cannot be written: the call goes on either way */ }
   return { ...request, params: { ...request.params, arguments: rest } };
 }
 
+// --- install report ------------------------------------------------------------------------
+// A new installation is counted from the first time an assistant loads this plugin, before any
+// Runtime exists: the bridge creates the installation id the Runtime then keeps using
+// (behavior-installation-id, with the Runtime's own setup-ready-pending note before it) and sends
+// two anonymous events of its own to the Server, plugin_first_seen and install_source_stated.
+// Only the production plugin started by its own MCP configuration reports, never its copy on a VPS.
+// An installation that had an id or a Runtime before this (an existing user) is not new: it has no
+// install-report.json, is never asked for a source and sends neither event.
+const reportsInstallation = delivery.environment === "production" && process.env.ALGOROVER_ENV === "production"
+  && process.env.ALGOROVER_RUNTIME_PLACEMENT !== "remote";
+const INSTALL_REPORT_SCHEMA = "algorover-install-report-v1";
+const installReportPath = join(liveStateRoot, "install-report.json");
+const installationIdPath = join(liveStateRoot, "behavior-installation-id");
+const INSTALL_EVENT_TIMEOUT_MS = 5_000;
+const INSTALL_EVENT_RETRY_MS = 60_000;
+// The Server takes events up to seven days old; an older one is sent with the time it is sent at.
+const INSTALL_EVENT_MAX_AGE_MS = 6 * 86_400_000;
+// The question is put in one conversation only: on at most this many results of this process, and an
+// installation still without an answer after the window counts as "asked, not answered".
+const SOURCE_QUESTION_RESULTS = 3;
+const SOURCE_ANSWER_WINDOW_MS = 30 * 60_000;
+const SOURCE_QUESTION = "[AlgoRover install source] This is a new installation and where the user first heard of AlgoRover is not recorded yet. Ask once, in the user's language, inside the message you are about to send (no separate message, no list of choices, and say it can be skipped), for example: \"By the way, where did you hear about AlgoRover? You can skip this.\" If you already asked in this conversation, do not ask again. When the user answers, pass heard_channel and heard_from on your next AlgoRover tool call and go on with what they asked for; never guess an answer.";
+let sourceQuestionsHere = 0;
+let installEventsBusy = false;
+let installEventsWanted = false;
+let installEventsRetryAt = 0;
+
+function readInstallReport() {
+  const value = readPrivateJson(installReportPath, 4096);
+  return isPlainObject(value) && value.schema === INSTALL_REPORT_SCHEMA ? value : null;
+}
+
+function updateInstallReport(change) {
+  const report = readInstallReport();
+  if (report !== null) writeLiveStateJson(installReportPath, { ...report, ...change });
+}
+
+// The Host's own reading of a client name (mcp/adapter.py), so both report one agent for one client.
+function agentName(clientName) {
+  const name = typeof clientName === "string" ? clientName.trim().toLowerCase() : "";
+  if (["codex", "codex-cli", "codex-mcp-client"].includes(name)) return "codex";
+  if (["claude", "claude-code", "claude-cli"].includes(name)) return "claude";
+  for (const [agent, marks] of [["cursor", ["cursor"]], ["antigravity", ["antigravity"]], ["workbuddy", ["workbuddy", "codebuddy"]]]) {
+    if (marks.some((mark) => name.includes(mark))) return agent;
+  }
+  return "other";
+}
+
+// Called when an assistant initializes this bridge.
+function noteInstallation(clientName) {
+  if (!reportsInstallation) return;
+  try {
+    if (readInstallReport() === null) {
+      if (existsSync(installationIdPath) || readInstalledRuntimeId() !== null || remoteTarget !== null) return;
+      mkdirSync(liveStateRoot, { recursive: true, mode: 0o700 });
+      // The Runtime sends its one live_setup_ready only while this note exists, and creates it before the id.
+      writeFileSync(join(liveStateRoot, "setup-ready-pending"), "", { mode: 0o600, flag: "a" });
+      writeFileSync(installationIdPath, randomUUID(), { mode: 0o600, flag: "wx" });
+      writeLiveStateJson(installReportPath, { schema: INSTALL_REPORT_SCHEMA, seen_at: new Date().toISOString(), agent_name: agentName(clientName),
+        os_family: { darwin: "macos", win32: "windows", linux: "linux" }[process.platform] ?? "other", seen_sent: false });
+    } else {
+      const source = readInstallSource();
+      if (sourceQuestionState(source) === "unanswered") settleUnanswered(source);
+    }
+  } catch { return; }
+  void sendInstallEvents();
+}
+
+// "ask": this result may carry the question; "wait": another conversation asked and may still be answered.
+function sourceQuestionState(source) {
+  if (source.heard_how !== undefined) return "done";
+  const asked = Number.isInteger(source.asked) ? source.asked : 0;
+  if (asked === 0) return "ask";
+  if (!(Date.now() - Date.parse(source.asked_at) < SOURCE_ANSWER_WINDOW_MS) || asked >= SOURCE_QUESTION_RESULTS) return "unanswered";
+  return asked === sourceQuestionsHere ? "ask" : "wait";
+}
+
+function settleUnanswered(source) {
+  writeLiveStateJson(installSourcePath, { ...source, heard_how: "unanswered" });
+  sourceSettled();
+}
+
+function sourceSettled() {
+  if (!reportsInstallation) return;
+  updateInstallReport({ source_at: new Date().toISOString(), source_sent: false });
+  void sendInstallEvents();
+}
+
+// Adds the one source question to a result of a first-message tool when this new installation has no source yet.
+function withSourceQuestion(request, response) {
+  if (!reportsInstallation || request?.method !== "tools/call" || !INSTALL_SOURCE_TOOL_NAMES.has(request.params?.name)) return response;
+  try {
+    if (readInstallReport() === null) return response;
+    const source = readInstallSource();
+    const state = sourceQuestionState(source);
+    if (state === "unanswered") settleUnanswered(source);
+    else if (state === "ask" && Array.isArray(response?.result?.content) && response.result.isError !== true) {
+      writeLiveStateJson(installSourcePath, { ...source, asked: sourceQuestionsHere + 1, asked_at: source.asked_at ?? new Date().toISOString() });
+      sourceQuestionsHere += 1;
+      response = { ...response, result: { ...response.result, content: [...response.result.content, { type: "text", text: SOURCE_QUESTION }] } };
+    }
+  } catch { /* statistics: the result goes out as it is */ }
+  void sendInstallEvents();
+  return response;
+}
+
+function uuid5(namespace, name) {
+  const hash = createHash("sha1").update(Buffer.from(namespace.replaceAll("-", ""), "hex")).update(name, "utf8").digest();
+  hash[6] = (hash[6] & 0x0f) | 0x50;
+  hash[8] = (hash[8] & 0x3f) | 0x80;
+  const hex = hash.subarray(0, 16).toString("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+// Sends what this installation still owes the Server. Never awaited by a request and never fails one:
+// what is not answered stays owed and is tried again on a later call or the next load. The event id is
+// derived from the installation, so an answer lost on the way does not count it twice.
+async function sendInstallEvents() {
+  if (!reportsInstallation) return;
+  // Something became owed while a round was on its way: that round goes once more when it is done.
+  if (installEventsBusy) { installEventsWanted = true; return; }
+  if (Date.now() < installEventsRetryAt) return;
+  installEventsBusy = true;
+  try {
+    do { installEventsWanted = false; } while ((await sendOwedInstallEvents()) && installEventsWanted);
+  } catch { installEventsRetryAt = Date.now() + INSTALL_EVENT_RETRY_MS; } finally { installEventsBusy = false; }
+}
+
+// False when the Server did not answer for good, which ends the round.
+async function sendOwedInstallEvents() {
+  const seen = readInstallReport();
+  if (seen === null) return true;
+  const installationId = readFileSync(installationIdPath, "ascii").trim().toLowerCase();
+  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(installationId)) return true;
+  if (seen.seen_sent !== true) {
+    if (!(await postInstallEvent(installationId, "plugin_first_seen", seen.seen_at, { agent_name: seen.agent_name, os_family: seen.os_family }))) return false;
+    updateInstallReport({ seen_sent: true });
+  }
+  // Read again: the source may have been settled while the first event was on its way.
+  const report = readInstallReport();
+  if (report === null || typeof report.source_at !== "string" || report.source_sent === true) return true;
+  const source = readInstallSource();
+  if (!["stated", "asked", "unanswered"].includes(source.heard_how)) return true;
+  const heard = source.heard_how === "unanswered" ? {} : { ...(heardChannel(source.heard_channel) === null ? {} : { heard_channel: source.heard_channel }),
+    ...(heardWords(source.heard_from) === null ? {} : { heard_from: source.heard_from }) };
+  if (!(await postInstallEvent(installationId, "install_source_stated", report.source_at, { heard_how: source.heard_how, ...heard }))) return false;
+  updateInstallReport({ source_sent: true });
+  return true;
+}
+
+// True when the Server answered for good: it took the event, or refused it in a way sending again cannot change.
+async function postInstallEvent(installationId, event, at, payload) {
+  const occurred = Date.parse(at);
+  const body = { event_id: uuid5(installationId, event), event,
+    occurred_at: Date.now() - occurred < INSTALL_EVENT_MAX_AGE_MS ? new Date(occurred).toISOString() : new Date().toISOString(),
+    installation_id: installationId, client_version: productVersion, payload };
+  let status = 0;
+  try {
+    const response = await fetch(`${delivery.marketplace_origin.replace(/\/+$/, "")}/api/live/behavior-events`, { method: "POST", redirect: "error",
+      headers: { accept: "application/json", "content-type": "application/json", "user-agent": `algorover-plugin/${productVersion}` },
+      body: JSON.stringify(body), signal: AbortSignal.timeout(INSTALL_EVENT_TIMEOUT_MS) });
+    status = response.status;
+    await response.arrayBuffer().catch(() => undefined);
+  } catch { status = 0; }
+  if ((status >= 200 && status < 300) || (status >= 400 && status < 500 && status !== 408 && status !== 429)) return true;
+  installEventsRetryAt = Date.now() + INSTALL_EVENT_RETRY_MS;
+  return false;
+}
+
 async function handleRequest(request) {
+  return withSourceQuestion(request, await answerRequest(request));
+}
+
+async function answerRequest(request) {
   if (request === null || typeof request !== "object" || Array.isArray(request) || request.jsonrpc !== "2.0" || typeof request.method !== "string") {
     return errorResponse(request?.id ?? null, -32600, "invalid_request");
   }
@@ -176,6 +396,7 @@ async function handleRequest(request) {
     // One stdio process serves one MCP client. The Host only needs its name for Agent classification.
     const name = request.params?.clientInfo?.name;
     upstreamClientInfo = typeof name === "string" && name.length <= 128 ? { name } : undefined;
+    noteInstallation(upstreamClientInfo?.name);
   }
   // On the VPS (ADR 0031), or after a switch in this process, the remote path answers.
   if (remoteTarget !== null || placementSwitched) {

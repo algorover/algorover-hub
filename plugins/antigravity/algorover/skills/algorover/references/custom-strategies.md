@@ -61,8 +61,9 @@ and version `0.0.<N>`; backtest and deploy them like any other installed strateg
    you cannot fix them.
 4. When the user asks to backtest while `draft.state` is `modified`, commit first and say which
    revision runs. A deployed instance stays on its revision. One trading account runs one
-   instance, so moving to a new revision means stopping the old instance (the user confirms)
-   and deploying the new one.
+   instance, so moving to a new revision means stopping the old instance (the user confirms,
+   unless the account has an AI unattended execution grant:
+   [Unattended trading](unattended-trading.md)) and deploying the new one.
 5. After saving a custom strategy's first revision, and whenever the user asks to see it, call
    `algorover_dashboard_open` with target `{"kind": "custom_strategy", "custom_id": <id>,
    "revision": <N>}` and show the link labelled with its display name, for example
