@@ -1,5 +1,7 @@
 # AlgoRover
 
+<a href="https://www.producthunt.com/products/algorover?embed=true&amp;utm_source=badge-featured&amp;utm_medium=badge&amp;utm_campaign=badge-algorover" target="_blank" rel="noopener noreferrer"><img alt="AlgoRover - Free AI agent to backtest &amp; run 4,000+ crypto strategies | Product Hunt" width="250" height="54" src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1296621&amp;theme=dark&amp;t=1798079835234"></a>
+
 > **AlgoRover is a free AI tool for quantitative strategy research, reproducible backtesting, and local execution in Codex, Claude Code, and Cursor.**
 >
 > Explore 4,000+ trading strategies, customize them through AI conversations, and run reproducible backtests, exchange demo trading, and user-approved live execution.
