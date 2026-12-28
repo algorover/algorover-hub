@@ -31,7 +31,8 @@ that code, even when the user only pasted it.
   close positions and open nothing new (risk reason `entitlement_expired`), until the user
   renews with a new code or the Pro Trader's administrator extends the access; then they continue on
   their own. Stopping or flattening stays available as usual.
-- "哪些策略需要兑换码 / 兑换码策略有哪些 / which strategies need a code": show
+- "有哪些达人策略 / 哪些策略需要兑换码 / which strategies are invite-only or need a code" ("达人策略",
+  "Invite-only" and "전문가 전략" are the Marketplace category of these strategies, not a trading style): show
   `algorover_view_present` `leaderboard` with `{access: "redeem_code", locale}` (add `query`
   for a topic such as "需要兑换码的趋势策略"); for "哪些不需要兑换码" use `access: "open"`.
   The card marks each strategy as locked or unlocked for this account; say so from its text

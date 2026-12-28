@@ -1,8 +1,20 @@
 # Custom strategies
 
-A custom strategy is the user's own copy of an installed strategy, saved as revisions r1, r2…
-It stays on this computer. Its revisions are installed packages with slug `custom-<id>-r<N>`
-and version `0.0.<N>`; backtest and deploy them like any other installed strategy.
+A custom strategy is the user's own strategy, saved as revisions r1, r2… It is a copy of an
+installed strategy, or a new one written from an idea or from code the user already has.
+It stays on the computer the Runtime runs on. Its revisions are installed packages with slug
+`custom-<id>-r<N>` and version `0.0.<N>`; backtest and deploy them like any other installed strategy.
+
+## Copy or new
+
+- The user starts from a strategy they name or have installed ("change", "tune", "based on X"): a
+  copy, below.
+- The user describes a rule of their own ("build me a strategy that…", "写一个策略") or brings their own
+  code ("import my strategy", a pasted script, a file, Pine Script): a new strategy ([A new
+  strategy](#a-new-strategy)). Do not look for an installed strategy to copy, and never save the new
+  rule over a copy of an unrelated one.
+- When it could be either, ask once. A strategy on the Marketplace that already does what the user
+  describes is worth one sentence; the choice stays theirs.
 
 ## Where a change goes
 
@@ -23,7 +35,38 @@ and version `0.0.<N>`; backtest and deploy them like any other installed strateg
 - Deleting a custom strategy happens only in the Dashboard; point the user there.
 - Runs never override parameters: `overrides` take only `venue`, `period_days` and `workspace`.
 
-## Steps
+## A new strategy
+
+1. Agree on the rule before writing code: market (exchange, symbol, timeframe), when to enter and
+   exit, long only or both ways, order size and leverage. Ask only for what is missing and changes
+   the result; propose the rest and say what you assumed.
+2. Agree on the name. Suggest one (2–40 display width: 20 CJK characters or 40 letters; letters,
+   digits, spaces and `· - + % . / ( )`; not only words like "custom") and create after a yes; a
+   name the user gave needs no second question. `custom_name_invalid` means it breaks a rule. When
+   `label_adjusted` is true a number was added to keep it unique: use the returned `display_name`.
+3. `custom_strategy.create` with `name` and no source. The draft is a blank package that loads and
+   never trades. When the descriptor of `custom_strategy.create` has no `name` field, the Runtime is
+   older: say that this needs a Runtime update and offer it ([Runtime and Dashboard](runtime.md));
+   do not copy an installed strategy instead.
+4. Read the draft (`custom_strategy.draft.read`) and [Strategy package](strategy-package.md), then
+   write `strategy.py`, `configs/default.json` and `marketplace.json` with
+   `custom_strategy.draft.write`.
+5. Commit, fix what `problems` name, then open its page and offer a backtest: steps 3 to 5 below
+   apply as they do to a copy. Say in plain words what the saved rule does and every point where it
+   differs from what the user asked for.
+
+The user's own code: read the files or text they gave you and write them into the draft; there is no
+upload and no zip import. Code that already is a NautilusTrader package keeps its logic and gets the
+missing files. Anything else (Pine Script, another framework, a notebook) is rewritten: say so, and
+that results can differ from the original platform. Never copy keys, tokens or account names found
+in it.
+
+A new strategy needs no redeem code, so it must not become a way around one: never put the code of a
+strategy that needs a redeem code (策略达人's or any Invite-only strategy), or a rewrite of that code,
+into a new strategy, also when the user pastes it or has access to it. Offer a copy of the installed
+strategy instead: it follows that strategy's access.
+
+## Steps for a copy
 
 1. The source must be installed (`strategy.installed.list`); `custom_strategy.create` refuses
    others with `custom_source_not_installed`. When it is not, tell the user and, with their
@@ -34,6 +77,7 @@ and version `0.0.<N>`; backtest and deploy them like any other installed strateg
    `display_name`. A refused label (`custom_label_invalid`) breaks a rule: 2–16 display width,
    letters, digits, spaces and `· - + % . / ( )`, not only words like "custom", not the
    strategy name itself.
+   A new strategy has no label: its whole name is its own.
 2. Existing strategy parameters: pass them as `parameters` to the commit. Code, markets or new
    parameters: `custom_strategy.draft.read` (without `path` lists the files), then
    `custom_strategy.draft.write` with the whole file and the `sha256` you read as
@@ -70,7 +114,8 @@ and version `0.0.<N>`; backtest and deploy them like any other installed strateg
    `[在 AlgoRover 中查看『自适应 ADX 策略 · 周期20』r1](<url>)`. Never open a custom revision with a
    `{"kind": "strategy"}` target: that one is for Marketplace versions.
 
-Name custom strategies『<strategy name> · <label>』r<N>, never by slug or id. When "this
+Name custom strategies by the `display_name` the tools return,『<strategy name> · <label>』r<N> for a
+copy and『<name>』r<N> for a new strategy, never by slug or id. When "this
 strategy" or a name could mean several targets (the original, several custom strategies,
 revisions or instances), list numbered candidates with display name, revision and running
 state (add "based on <source version>" when originals share a name) and ask. When the user
@@ -88,10 +133,13 @@ does not choose and goes on:
 
 - `custom_strategy.list` and `custom_strategy.get` identify the original, the existing copies,
   their revisions and running instances.
-- `custom_strategy.update` renames a custom strategy. `custom_strategy.draft.reset` discards
-  unsaved draft edits; use it only at the user's explicit request.
+- `custom_strategy.update` renames a custom strategy: `label` for a copy, `name` for a new strategy
+  (`source.kind` is `new`). `custom_strategy.draft.reset` discards unsaved draft edits (before the
+  first revision of a new strategy: back to the blank package); use it only at the user's explicit
+  request.
 - On Dashboards that support submissions, the user can submit a saved revision for manual
   review there.
-- A copy follows the access of the strategy it was made from ([Redeem codes](redeem-codes.md)).
+- A copy follows the access of the strategy it was made from ([Redeem codes](redeem-codes.md)); a new
+  strategy, and a copy of one, needs no code.
   Panel settings are in [Strategy settings](strategy-configuration.md); stopping and deploying
   in [Trading actions](trading-actions.md) and [Trading deployment](trading-deployment.md).

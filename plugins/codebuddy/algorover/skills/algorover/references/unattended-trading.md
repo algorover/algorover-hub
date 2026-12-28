@@ -48,7 +48,7 @@ Send each start, stop and resume as its own `algorover_tool_execute` call (never
    unattributed, no alert is open on this account, and the instance's `actions` offer the stop.
 3. Check the replacement before touching the running instance: installed, entitled, configured
    for this exchange and mode, and backed by the evidence you are deciding on (a backtest you ran,
-   live figures a tool returned). A custom strategy you edited is committed as a revision and
+   live figures a tool returned). A custom strategy you wrote or edited is committed as a revision and
    backtested first ([Custom strategies](custom-strategies.md)).
 4. Say what you are about to do and why, with the numbers a tool returned, before the first
    call. Keep sizing, leverage and the account as the user configured them unless the user's
