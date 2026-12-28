@@ -188,32 +188,36 @@ function takeInstallSource(request) {
   if (request.method !== "tools/call" || !INSTALL_SOURCE_TOOL_NAMES.has(request.params?.name) || !isPlainObject(argumentsValue)
       || !Object.keys(INSTALL_SOURCE_PROPERTIES).some((key) => Object.hasOwn(argumentsValue, key))) return request;
   const { ref: givenRef, invite_code: givenCode, heard_channel: givenChannel, heard_from: givenWords, ...rest } = argumentsValue;
-  const given = { ref: installSourceRef(givenRef), invite_code: installSourceInviteCode(givenCode) };
-  const channel = heardChannel(givenChannel), words = heardWords(givenWords);
-  try {
-    const stored = readInstallSource();
-    const kept = { ...stored };
-    for (const [key, value] of Object.entries(given)) if (value !== null && stored[key] === undefined) kept[key] = value;
-    // What the user heard is one answer: once how it was come by is recorded, nothing replaces it.
-    const heard = stored.heard_how === undefined && (channel !== null || words !== null);
-    if (heard) Object.assign(kept, channel === null ? {} : { heard_channel: channel }, words === null ? {} : { heard_from: words },
-      { heard_how: stored.asked > 0 ? "asked" : "stated" });
-    if (Object.keys(kept).length > Object.keys(stored).length) {
-      writeLiveStateJson(installSourcePath, kept);
-      if (heard) sourceSettled();
-    }
-  } catch { /* the state root cannot be written: the call goes on either way */ }
+  try { keepInstallSource({ ref: givenRef, invite_code: givenCode, heard_channel: givenChannel, heard_from: givenWords }); } catch { /* the state root cannot be written: the call goes on either way */ }
   return { ...request, params: { ...request.params, arguments: rest } };
 }
 
+function keepInstallSource(value) {
+  const given = { ref: installSourceRef(value.ref), invite_code: installSourceInviteCode(value.invite_code) };
+  const channel = heardChannel(value.heard_channel), words = heardWords(value.heard_from);
+  const stored = readInstallSource();
+  const kept = { ...stored };
+  for (const [key, item] of Object.entries(given)) if (item !== null && stored[key] === undefined) kept[key] = item;
+  // What the user heard is one answer: once how it was come by is recorded, nothing replaces it.
+  const heard = stored.heard_how === undefined && (channel !== null || words !== null);
+  if (heard) Object.assign(kept, channel === null ? {} : { heard_channel: channel }, words === null ? {} : { heard_from: words },
+    { heard_how: stored.asked > 0 ? "asked" : "stated" });
+  if (Object.keys(kept).length === Object.keys(stored).length) return;
+  writeLiveStateJson(installSourcePath, kept);
+  if (heard) sourceSettled();
+}
+
 // --- install report ------------------------------------------------------------------------
-// A new installation is counted from the first time an assistant loads this plugin, before any
-// Runtime exists: the bridge creates the installation id the Runtime then keeps using
-// (behavior-installation-id, with the Runtime's own setup-ready-pending note before it) and sends
-// two anonymous events of its own to the Server, plugin_first_seen and install_source_stated.
+// Installing the plugin and installing its first Runtime are two steps of one installation. It starts
+// with whichever comes first: the marketplace's report command (reportInstalled) or the first time an
+// assistant loads this plugin (noteInstallation). That creates the installation id every later step and
+// the Runtime itself keep using (behavior-installation-id, with the Runtime's own setup-ready-pending
+// note before it), here and on a VPS (shareInstallation), and install-report.json, which holds what
+// the Server is still owed. The events, none with an account: plugin_installed, plugin_first_seen,
+// install_source_stated and runtime_install_started, _success and _failure (noteRuntimeInstall).
 // Only the production plugin started by its own MCP configuration reports, never its copy on a VPS.
 // An installation that had an id or a Runtime before this (an existing user) is not new: it has no
-// install-report.json, is never asked for a source and sends neither event.
+// install-report.json, is never asked for a source and sends none of these events.
 const reportsInstallation = delivery.environment === "production" && process.env.ALGOROVER_ENV === "production"
   && process.env.ALGOROVER_RUNTIME_PLACEMENT !== "remote";
 const INSTALL_REPORT_SCHEMA = "algorover-install-report-v1";
@@ -229,7 +233,7 @@ const SOURCE_QUESTION_RESULTS = 3;
 const SOURCE_ANSWER_WINDOW_MS = 30 * 60_000;
 const SOURCE_QUESTION = "[AlgoRover install source] This is a new installation and where the user first heard of AlgoRover is not recorded yet. Ask once, in the user's language, inside the message you are about to send (no separate message, no list of choices, and say it can be skipped), for example: \"By the way, where did you hear about AlgoRover? You can skip this.\" If you already asked in this conversation, do not ask again. When the user answers, pass heard_channel and heard_from on your next AlgoRover tool call and go on with what they asked for; never guess an answer.";
 let sourceQuestionsHere = 0;
-let installEventsBusy = false;
+let installEventsRound = null;
 let installEventsWanted = false;
 let installEventsRetryAt = 0;
 
@@ -254,19 +258,58 @@ function agentName(clientName) {
   return "other";
 }
 
+// Starts the installation at `step` ("installed" or "seen"). False when this computer already had one.
+function startInstallation(step, agent) {
+  if (existsSync(installationIdPath) || readInstalledRuntimeId() !== null || remoteTarget !== null) return false;
+  mkdirSync(liveStateRoot, { recursive: true, mode: 0o700 });
+  // The Runtime sends its one live_setup_ready only while this note exists, and creates it before the id.
+  writeFileSync(join(liveStateRoot, "setup-ready-pending"), "", { mode: 0o600, flag: "a" });
+  writeFileSync(installationIdPath, randomUUID(), { mode: 0o600, flag: "wx" });
+  try {
+    writeLiveStateJson(installReportPath, { schema: INSTALL_REPORT_SCHEMA, agent_name: agent,
+      os_family: { darwin: "macos", win32: "windows", linux: "linux" }[process.platform] ?? "other",
+      [`${step}_at`]: new Date().toISOString(), [`${step}_sent`]: false });
+  } catch (error) {
+    // An id without its report passes for an existing user's: the installation would never be reported.
+    rmSync(installationIdPath, { force: true });
+    throw error;
+  }
+  return true;
+}
+
+// The report command's one call (scripts/report-install.mjs of the marketplace repository), made from that
+// repository's copy of this plugin after the assistant's own install command succeeded: `resolver.mjs live installed <agent> [<the user's words for where they heard of it> [<its category>]]`.
+// It answers what this call recorded, the source on record, and where the report stands: "sent", "owed" (the
+// Server did not take it yet; the first load sends it), "failed" (nothing could be written here, as in an
+// assistant's sandbox) or "none" (an existing user's computer, or no production).
+async function reportInstalled(agent, words, channel) {
+  const result = { schema: "algorover-installed-v1", new_installation: false, new_source: false, source: null, report: "none" };
+  if (!reportsInstallation) return result;
+  try {
+    result.new_installation = startInstallation("installed", agentName(agent));
+    const open = readInstallSource().heard_how === undefined;
+    keepInstallSource({ heard_from: words, heard_channel: channel });
+    const source = readInstallSource();
+    result.new_source = open && source.heard_how !== undefined;
+    result.source = source.heard_from ?? source.heard_channel ?? null;
+  } catch { result.report = "failed"; }
+  await sendInstallEvents();
+  const report = readInstallReport();
+  if (report !== null) result.report = report.installed_sent !== false && report.source_sent !== false ? "sent" : "owed";
+  return result;
+}
+
 // Called when an assistant initializes this bridge.
 function noteInstallation(clientName) {
   if (!reportsInstallation) return;
   try {
-    if (readInstallReport() === null) {
-      if (existsSync(installationIdPath) || readInstalledRuntimeId() !== null || remoteTarget !== null) return;
-      mkdirSync(liveStateRoot, { recursive: true, mode: 0o700 });
-      // The Runtime sends its one live_setup_ready only while this note exists, and creates it before the id.
-      writeFileSync(join(liveStateRoot, "setup-ready-pending"), "", { mode: 0o600, flag: "a" });
-      writeFileSync(installationIdPath, randomUUID(), { mode: 0o600, flag: "wx" });
-      writeLiveStateJson(installReportPath, { schema: INSTALL_REPORT_SCHEMA, seen_at: new Date().toISOString(), agent_name: agentName(clientName),
-        os_family: { darwin: "macos", win32: "windows", linux: "linux" }[process.platform] ?? "other", seen_sent: false });
+    const report = readInstallReport();
+    if (report === null) {
+      if (!startInstallation("seen", agentName(clientName))) return;
     } else {
+      // The report command started this installation: now an assistant has loaded the plugin.
+      if (report.seen_at === undefined) updateInstallReport({ seen_at: new Date().toISOString(), seen_sent: false, agent_name: agentName(clientName) });
+      settleRuntimeInstall();
       const source = readInstallSource();
       if (sourceQuestionState(source) === "unanswered") settleUnanswered(source);
     }
@@ -312,6 +355,38 @@ function withSourceQuestion(request, response) {
   return response;
 }
 
+// What a call that found no Runtime may answer without the installation having failed.
+const RUNTIME_INSTALL_WAITS = new Set(["runtime_operation_pending", "runtime_operation_identity_unverified", "runtime_busy",
+  "runtime_switch_confirmation_required", "runtime_switch_deferred", "plugin_session_stale"]);
+const RUNTIME_INSTALL_STEPS_MAX = 12;
+
+// One step of this installation's first Runtime: its start and its success once each, a failure once for
+// each code. With a Runtime already here nothing starts, and after a success nothing more is noted.
+function noteRuntimeInstall(step, placement, { code, stage } = {}) {
+  if (!reportsInstallation || (step === "failure" && RUNTIME_INSTALL_WAITS.has(code))) return;
+  try {
+    const report = readInstallReport();
+    if (report === null) return;
+    const steps = Array.isArray(report.runtime) ? report.runtime : [];
+    // Only this program's own codes leave the computer, never a message.
+    const errorCode = step !== "failure" ? undefined : /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(code) ? code.toUpperCase() : "UNKNOWN";
+    const noted = (name, given) => steps.some((item) => item.event === `runtime_install_${name}` && item.error_code === given);
+    if (noted("success") || noted(step, errorCode) || (step === "started" ? readInstalledRuntimeId() !== null : !noted("started"))
+        || (step === "failure" && steps.length >= RUNTIME_INSTALL_STEPS_MAX)) return;
+    updateInstallReport({ runtime: [...steps, { event: `runtime_install_${step}`, at: new Date().toISOString(), placement,
+      ...(errorCode === undefined ? {} : { error_code: errorCode }), ...(stage === undefined ? {} : { stage }), sent: false }] });
+  } catch { return; }
+  void sendInstallEvents();
+}
+
+// How installing the Runtime on this computer went. An installed one is a success whatever the call that
+// installed it answered, also when it was finished after that call or that conversation had ended.
+function settleRuntimeInstall(code = null) {
+  if (!reportsInstallation) return;
+  if (readInstalledRuntimeId() !== null) noteRuntimeInstall("success", "local");
+  else if (code !== null) noteRuntimeInstall("failure", "local", { code });
+}
+
 function uuid5(namespace, name) {
   const hash = createHash("sha1").update(Buffer.from(namespace.replaceAll("-", ""), "hex")).update(name, "utf8").digest();
   hash[6] = (hash[6] & 0x0f) | 0x50;
@@ -326,40 +401,61 @@ function uuid5(namespace, name) {
 async function sendInstallEvents() {
   if (!reportsInstallation) return;
   // Something became owed while a round was on its way: that round goes once more when it is done.
-  if (installEventsBusy) { installEventsWanted = true; return; }
-  if (Date.now() < installEventsRetryAt) return;
-  installEventsBusy = true;
-  try {
-    do { installEventsWanted = false; } while ((await sendOwedInstallEvents()) && installEventsWanted);
-  } catch { installEventsRetryAt = Date.now() + INSTALL_EVENT_RETRY_MS; } finally { installEventsBusy = false; }
+  if (installEventsRound !== null) installEventsWanted = true;
+  else if (Date.now() < installEventsRetryAt) return;
+  else installEventsRound = (async () => {
+    try {
+      do { installEventsWanted = false; } while ((await sendOwedInstallEvents()) && installEventsWanted);
+    } catch { installEventsRetryAt = Date.now() + INSTALL_EVENT_RETRY_MS; } finally { installEventsRound = null; }
+  })();
+  await installEventsRound;
+}
+
+function readInstallationId() {
+  const value = readFileSync(installationIdPath, "ascii").trim().toLowerCase();
+  return /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value) ? value : null;
+}
+
+// The next event the Server is owed, with the change to the report that settles it; null when none is.
+// The report is read again for each one: more may have become owed while the last was on its way.
+function nextOwedInstallEvent() {
+  const report = readInstallReport();
+  if (report === null) return null;
+  for (const [step, event] of [["installed", "plugin_installed"], ["seen", "plugin_first_seen"]]) {
+    if (typeof report[`${step}_at`] === "string" && report[`${step}_sent`] !== true) return { event, at: report[`${step}_at`],
+      payload: { agent_name: report.agent_name, os_family: report.os_family }, settled: () => ({ [`${step}_sent`]: true }) };
+  }
+  const source = readInstallSource();
+  if (typeof report.source_at === "string" && report.source_sent !== true && ["stated", "asked", "unanswered"].includes(source.heard_how)) {
+    const heard = source.heard_how === "unanswered" ? {} : { ...(heardChannel(source.heard_channel) === null ? {} : { heard_channel: source.heard_channel }),
+      ...(heardWords(source.heard_from) === null ? {} : { heard_from: source.heard_from }) };
+    return { event: "install_source_stated", at: report.source_at, payload: { heard_how: source.heard_how, ...heard }, settled: () => ({ source_sent: true }) };
+  }
+  const steps = Array.isArray(report.runtime) ? report.runtime : [];
+  const step = steps.find((item) => item.sent !== true);
+  if (step === undefined) return null;
+  const { event, at, sent: _sent, ...payload } = step;
+  return { event, at, payload, name: payload.error_code === undefined ? event : `${event}:${payload.error_code}`,
+    settled: () => ({ runtime: readInstallReport().runtime.map((item) => item.event === event && item.error_code === payload.error_code ? { ...item, sent: true } : item) }) };
 }
 
 // False when the Server did not answer for good, which ends the round.
 async function sendOwedInstallEvents() {
-  const seen = readInstallReport();
-  if (seen === null) return true;
-  const installationId = readFileSync(installationIdPath, "ascii").trim().toLowerCase();
-  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(installationId)) return true;
-  if (seen.seen_sent !== true) {
-    if (!(await postInstallEvent(installationId, "plugin_first_seen", seen.seen_at, { agent_name: seen.agent_name, os_family: seen.os_family }))) return false;
-    updateInstallReport({ seen_sent: true });
+  if (readInstallReport() === null) return true;
+  const installationId = readInstallationId();
+  if (installationId === null) return true;
+  for (let owed = nextOwedInstallEvent(); owed !== null; owed = nextOwedInstallEvent()) {
+    if (!(await postInstallEvent(installationId, owed))) return false;
+    updateInstallReport(owed.settled());
   }
-  // Read again: the source may have been settled while the first event was on its way.
-  const report = readInstallReport();
-  if (report === null || typeof report.source_at !== "string" || report.source_sent === true) return true;
-  const source = readInstallSource();
-  if (!["stated", "asked", "unanswered"].includes(source.heard_how)) return true;
-  const heard = source.heard_how === "unanswered" ? {} : { ...(heardChannel(source.heard_channel) === null ? {} : { heard_channel: source.heard_channel }),
-    ...(heardWords(source.heard_from) === null ? {} : { heard_from: source.heard_from }) };
-  if (!(await postInstallEvent(installationId, "install_source_stated", report.source_at, { heard_how: source.heard_how, ...heard }))) return false;
-  updateInstallReport({ source_sent: true });
   return true;
 }
 
-// True when the Server answered for good: it took the event, or refused it in a way sending again cannot change.
-async function postInstallEvent(installationId, event, at, payload) {
+// True when the Server answered for good: it took the event, or it does not know this one (400, or 404 without the
+// route), which sending again cannot change. Any other refusal, as a firewall's 403, is not the Server's answer.
+async function postInstallEvent(installationId, { event, at, payload, name = event }) {
   const occurred = Date.parse(at);
-  const body = { event_id: uuid5(installationId, event), event,
+  const body = { event_id: uuid5(installationId, name), event,
     occurred_at: Date.now() - occurred < INSTALL_EVENT_MAX_AGE_MS ? new Date(occurred).toISOString() : new Date().toISOString(),
     installation_id: installationId, client_version: productVersion, payload };
   let status = 0;
@@ -370,13 +466,16 @@ async function postInstallEvent(installationId, event, at, payload) {
     status = response.status;
     await response.arrayBuffer().catch(() => undefined);
   } catch { status = 0; }
-  if ((status >= 200 && status < 300) || (status >= 400 && status < 500 && status !== 408 && status !== 429)) return true;
+  if ((status >= 200 && status < 300) || status === 400 || status === 404) return true;
   installEventsRetryAt = Date.now() + INSTALL_EVENT_RETRY_MS;
   return false;
 }
 
 async function handleRequest(request) {
-  return withSourceQuestion(request, await answerRequest(request));
+  const response = withSourceQuestion(request, await answerRequest(request));
+  // An installation that outlasted the call that started it may be done by now.
+  if (request?.method === "tools/call") settleRuntimeInstall();
+  return response;
 }
 
 async function answerRequest(request) {
@@ -1422,6 +1521,19 @@ async function executeHostOperation(operationId, argumentsValue, timeoutMs = MCP
 }
 
 async function runLifecycle(command, managementArguments = {}) {
+  // Where no Runtime is installed yet, this call is what installs it.
+  noteRuntimeInstall("started", "local");
+  try {
+    const result = await runLifecycleCommand(command, managementArguments);
+    settleRuntimeInstall(result.state === "ready" ? null : result.message ?? result.state);
+    return result;
+  } catch (error) {
+    settleRuntimeInstall(error instanceof BridgeError ? error.code : "bridge_internal_failure");
+    throw error;
+  }
+}
+
+async function runLifecycleCommand(command, managementArguments) {
   const before = await runtimeStatus();
   if (before.state === "stale_session") return before;
   if (before.message === "node_version_unsupported") return before;
@@ -2749,8 +2861,12 @@ async function deployWith(input, argumentsValue) {
 
 async function executeDeploy({ input, login, target, evaluation, localRuns, resuming, migration, publicKey, plan, startedAt }) {
   const done = [];
-  const failed = (step, code, extra = {}) => targetResult({ state: "error", message: code, failed_step: step, completed_steps: done, plan, required_action: "retry_deploy", ...extra }, true,
+  if (evaluation.steps.includes("install_runtime")) noteRuntimeInstall("started", "remote");
+  const failed = (step, code, extra = {}) => {
+    noteRuntimeInstall("failure", "remote", { code, stage: step });
+    return targetResult({ state: "error", message: code, failed_step: step, completed_steps: done, plan, required_action: "retry_deploy", ...extra }, true,
     `Step "${checkText(step)}" failed (${code}): ${guidance(code)} Completed: ${done.length ? done.map(checkText).join("; ") : "nothing"}. Nothing on this computer was changed. Calling deploy_to_vps again continues from the failed step without asking the user again.`);
+  };
   const privileged = evaluation.steps.filter((step) => ["create_user", "enable_linger", "sync_time", "install_key"].includes(step));
   if (privileged.length) {
     const setup = await runSsh(login.destination, remoteShell(setupScript(privileged), { node: false }), { input: `${input.sudoPassword ?? ""}\n${publicKey}\n`, hostKeys: "accept-new", auth: login.auth, timeoutMs: 120_000 });
@@ -2770,6 +2886,7 @@ async function executeDeploy({ input, login, target, evaluation, localRuns, resu
   try { report = await remoteHostCheck(target); } catch (error) { return failed("install_runtime", error instanceof BridgeError ? error.code : "remote_check_failed"); }
   if (report?.platform?.os !== "linux" || report.platform.arch !== "amd64" || compareVersionParts(report.platform.glibc, MINIMUM_REMOTE_GLIBC) < 0) return failed("install_runtime", "remote_platform_unsupported");
   const venues = Array.isArray(report?.venues) ? report.venues.filter((venue) => typeof venue?.venue === "string").map((venue) => ({ venue: venue.venue, reachable: venue.result === "reachable" })) : null;
+  await shareInstallation(target);
   const channel = new RemoteChannel(target);
   let started;
   try {
@@ -2800,6 +2917,7 @@ async function executeDeploy({ input, login, target, evaluation, localRuns, resu
     return failed("install_runtime", started?.message ?? `remote_runtime_${started?.state ?? "unknown"}`, { remote_status: started });
   }
   done.push(evaluation.steps.includes("connect_runtime") ? "connect_runtime" : "install_runtime");
+  noteRuntimeInstall("success", "remote");
   let copied = null;
   try { copied = await migrateToRemote(target, migration); } catch (error) {
     channel.close();
@@ -3079,6 +3197,37 @@ process.stdout.write(JSON.stringify({ schema: "algorover-remote-migration-v1", c
   if (result.code !== null) throw new BridgeError(result.code);
   const value = lastJsonLine(result.stdout);
   return { copied: value.copied, skipped: value.skipped };
+}
+
+// The VPS Runtime goes on under this installation's id, with the source its sign-in records, so what it
+// reports later belongs to the same installation. Only before that VPS has an id: one of its own stays.
+// An existing user's installation is not shared, and nothing here stops a deployment or holds it up for long.
+const SHARE_INSTALLATION_TIMEOUT_MS = 30_000;
+async function shareInstallation(destination) {
+  if (!reportsInstallation) return;
+  try {
+    const id = readInstallReport() === null ? null : readInstallationId();
+    if (id === null) return;
+    const stored = readInstallSource();
+    // A question still open is answered here, not there: the VPS gets a source only once it is settled.
+    const names = ["ref", "invite_code", ...(stored.heard_how === undefined ? [] : ["heard_how", "heard_channel", "heard_from"])];
+    const kept = Object.fromEntries(names.filter((name) => stored[name] !== undefined).map((name) => [name, stored[name]]));
+    const source = Object.keys(kept).length === 0 ? null : { schema: INSTALL_SOURCE_SCHEMA, ...kept };
+    await runSsh(destination, remoteShell("exec \"$N\" --input-type=module -"), { input: `import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+const { id, source } = ${JSON.stringify({ id, source })};
+const live = join(homedir(), ".algorover"), path = join(live, "behavior-installation-id");
+if (!existsSync(path)) {
+  mkdirSync(live, { recursive: true, mode: 0o700 });
+  // In this order: the Runtime sends its one setup event only while the note exists.
+  writeFileSync(join(live, "setup-ready-pending"), "", { mode: 0o600, flag: "a" });
+  writeFileSync(path, id, { mode: 0o600, flag: "wx" });
+  const kept = join(live, "install-source.json");
+  if (source !== null && !existsSync(kept)) writeFileSync(kept, JSON.stringify(source) + "\\n", { mode: 0o600 });
+}
+`, timeoutMs: SHARE_INSTALLATION_TIMEOUT_MS });
+  } catch { /* statistics: the VPS then counts under an id of its own */ }
 }
 
 // --- Dashboard tunnel ----------------------------------------------------------------------
@@ -3482,6 +3631,9 @@ async function handleRemoteRequest(request) {
     return errorResponse(id, -32001, request.method.startsWith("resources/") ? "runtime_not_ready" : remoteErrorCode(error));
   }
 }
+
+// The report command calls with nothing on stdin, so the loop below ends at once.
+if (process.argv[3] === "installed") writeResponse(await reportInstalled(process.argv[4], process.argv[5], process.argv[6]));
 
 const input = createInterface({ input: process.stdin, crlfDelay: Infinity, terminal: false });
 for await (const line of input) {

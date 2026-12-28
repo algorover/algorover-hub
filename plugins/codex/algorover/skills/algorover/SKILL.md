@@ -1,6 +1,6 @@
 ---
 name: algorover
-description: Route strategy discovery, funding rate and funding arbitrage lookups, current AlgoRover activities (campaigns and events), configuration, custom strategies (changing a strategy's parameters, markets, logic or code as the user's own local copy), backtesting, demo/live trading instances (deploy, stop, resume, flatten) and failure diagnosis (why an install, backtest, trading instance or request failed) through the local AlgoRover Runtime Host. Use for AlgoRover Live workflows; never expose credentials or bypass confirmation gates.
+description: Route strategy discovery, funding rate and funding arbitrage lookups, current AlgoRover activities (campaigns and events), configuration, custom strategies (building a new strategy from an idea, importing the user's own strategy code, or changing a strategy's parameters, markets, logic or code as the user's own local copy), backtesting, demo/live trading instances (deploy, stop, resume, flatten) and failure diagnosis (why an install, backtest, trading instance or request failed) through the local AlgoRover Runtime Host. Use for AlgoRover Live workflows; never expose credentials or bypass confirmation gates.
 ---
 
 # AlgoRover Live router
@@ -84,13 +84,14 @@ and never forces the questionnaire.
 
 | The user wants | Read first |
 | --- | --- |
-| Message is only the plugin mention, plugin setup, an interactive-onboarding starter prompt, or an explicit request for the questionnaire or onboarding | [First-use onboarding](references/first-use.md); its text fallback is [Text questionnaire](references/text-onboarding.md) |
+| Message is only the plugin mention (also with a source ref, an invite code or where they heard of AlgoRover), plugin setup, an interactive-onboarding starter prompt, or an explicit request for the questionnaire or onboarding | [First-use onboarding](references/first-use.md); its text fallback is [Text questionnaire](references/text-onboarding.md) |
 | The plugin was just installed or updated and the user asks what to do next, how to start or how to use AlgoRover | Offer setup once (**Confirm the target plugin first**); on a yes, [First-use onboarding](references/first-use.md) |
 | Open, start or launch AlgoRover or the Dashboard; Runtime status, update, repair or a version switch | [Runtime and Dashboard](references/runtime.md) |
 | Where AlgoRover runs; run on a server, VPS or cloud machine; keep trading while the computer is off; move back to this computer | [Runtime location](references/runtime-location.md) |
 | Find or recommend strategies; a full Strategy ID; analyze, explain or research a strategy; rankings | [Strategy discovery](references/strategy-discovery.md) |
 | Install a strategy; what is installed | [Strategy library](references/strategy-library.md) |
 | Panel settings: exchange, starting balance, fees, leverage, max equivalent leverage | [Strategy settings](references/strategy-configuration.md) |
+| Build, write or create a new strategy from an idea; import or save the user's own strategy code (写一个策略, 新建策略, 导入我的策略) | [Custom strategies](references/custom-strategies.md), section "A new strategy", then [Strategy package](references/strategy-package.md) |
 | Change strategy parameters, markets, timeframe, indicators, entries, exits, sizing or code; custom strategies and revisions | [Custom strategies](references/custom-strategies.md) |
 | A redeem code (`EP-XXXX-XXXX-XXXX-XXXX`); which strategies need a code; `entitlement_required` or `entitlement_expired` | [Redeem codes](references/redeem-codes.md) |
 | Run or cancel a backtest; what a backtest number means or why two numbers differ | [Backtests](references/backtests.md) |

@@ -1,7 +1,8 @@
 # First-use onboarding
 
 Run this flow when the user's entire message is only an AlgoRover Live plugin mention
-(apart from whitespace), when the `algorover-setup` skill runs (plugin setup after
+(apart from whitespace, a source ref, an invite code or a sentence saying where they heard of
+AlgoRover: these are recorded, not answered), when the `algorover-setup` skill runs (plugin setup after
 installation), when the user selects an interactive-onboarding starter prompt, when the user explicitly asks to open/start the questionnaire or onboarding, or when the user accepts the setup offer made after an install or a plugin update. Treat a
 mention-only message as a request to launch the Dashboard and interactive onboarding;
 do not reply with a generic menu or ask what the user wants to do. A plain request to find
