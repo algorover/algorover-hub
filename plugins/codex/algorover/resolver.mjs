@@ -119,7 +119,8 @@ class BridgeError extends Error {
 // - the website's source ref ("(ref: w01)") and an invite code written in the setup message;
 // - where the user says they heard of AlgoRover (heard_channel, heard_from): a sentence a promotion
 //   asked them to keep in their first message ("I found AlgoRover on X"), or their answer to the one
-//   question this bridge has the assistant put to a new installation (withSourceQuestion).
+//   question this bridge has the assistant put to a new installation (withSourceQuestion). Without an
+//   answer the Dashboard asks (`ask`), and the Runtime then records and sends it.
 // The first message can reach any of these tools, so each takes all four arguments. The bridge keeps
 // them in the Live state root (install-source.json), each value once, where the Runtime reads them
 // for its setup event and a new account's sign-in; the arguments never go further than this bridge.
@@ -131,7 +132,7 @@ const HEARD_FROM_MAX = 64;
 const INSTALL_SOURCE_PROPERTIES = Object.freeze({
   ref: { type: "string", maxLength: 64, description: "The source ref of the user's setup message, for example the w01 of \"(ref: w01)\". Pass it unchanged when the message has one; never invent one and never ask for it." },
   invite_code: { type: "string", maxLength: 64, description: "The invite code written in the user's setup message (AR-XXXX-XXXX). Pass it unchanged when the message has one; never invent one and never ask for it. It only records where the user came from: the user still enters the code at their first sign-in." },
-  heard_channel: { enum: HEARD_CHANNELS, description: "Where the user says they first heard of AlgoRover: pass it when their message says so (for example \"I found AlgoRover on X\") or when they answer the question a tool result asked you to put. Choose the closest: exchange_square = an exchange's community feed such as Binance Square; livestream; community_group = a Telegram, Discord, WeChat, KakaoTalk or similar group; short_video = TikTok, Douyin, Shorts, Reels and the like; social_forum = X/Twitter, Reddit, Weibo and other social media or forums; search_or_ai = a search engine or an AI assistant's suggestion; github; kol_or_friend = a named creator, or a person they know; website = AlgoRover's own website or blog; other. Omit it when the user has not said; never guess." },
+  heard_channel: { enum: HEARD_CHANNELS, description: "Where the user says they first heard of AlgoRover: pass it when their message says so (for example \"I found AlgoRover on X\") or when they answer the question a tool result asked you to put. Choose the closest: exchange_square = an exchange's community feed such as Binance Square; livestream; community_group = a Telegram, Discord, WeChat, KakaoTalk or similar group; short_video = TikTok, Douyin, Shorts, Reels and the like; social_forum = X/Twitter, Reddit, YouTube, Weibo and other social media or forums; search_or_ai = a search engine or an AI assistant's suggestion; github; kol_or_friend = a named creator, or a person they know; website = AlgoRover's own website or blog; other. Omit it when the user has not said; never guess." },
   heard_from: { type: "string", maxLength: 200, description: "The user's own words for that, copied unchanged and untranslated, at most 64 characters, for example \"I found AlgoRover on X\" or \"朋友推荐的\". Keep the name of a creator, event or group when they gave one. Omit it when the user has not said; never invent it." },
 });
 const INSTALL_SOURCE_SCHEMA = "algorover-install-source-v1";
@@ -195,11 +196,13 @@ function takeInstallSource(request) {
 function keepInstallSource(value) {
   const given = { ref: installSourceRef(value.ref), invite_code: installSourceInviteCode(value.invite_code) };
   const channel = heardChannel(value.heard_channel), words = heardWords(value.heard_from);
-  const stored = readInstallSource();
+  let stored = readInstallSource();
+  // What the user heard is one answer: once how it was come by is recorded, nothing replaces it. After a
+  // refusal only the answer to this bridge's question is the user's word that it may be reported.
+  const heard = stored.heard_how === undefined && (channel !== null || words !== null) && (stored.declined !== true || stored.asked > 0);
+  if (heard) { setReportDeclined(false); stored = readInstallSource(); }
   const kept = { ...stored };
   for (const [key, item] of Object.entries(given)) if (item !== null && stored[key] === undefined) kept[key] = item;
-  // What the user heard is one answer: once how it was come by is recorded, nothing replaces it.
-  const heard = stored.heard_how === undefined && (channel !== null || words !== null);
   if (heard) Object.assign(kept, channel === null ? {} : { heard_channel: channel }, words === null ? {} : { heard_from: words },
     { heard_how: stored.asked > 0 ? "asked" : "stated" });
   if (Object.keys(kept).length === Object.keys(stored).length) return;
@@ -215,6 +218,8 @@ function keepInstallSource(value) {
 // note before it), here and on a VPS (shareInstallation), and install-report.json, which holds what
 // the Server is still owed. The events, none with an account: plugin_installed, plugin_first_seen,
 // install_source_stated and runtime_install_started, _success and _failure (noteRuntimeInstall).
+// A user who refused (the report command with "declined") is on record in install-source.json: the same steps
+// are noted here and none is sent, until the user answers the one question the first load still puts.
 // Only the production plugin started by its own MCP configuration reports, never its copy on a VPS.
 // An installation that had an id or a Runtime before this (an existing user) is not new: it has no
 // install-report.json, is never asked for a source and sends none of these events.
@@ -223,15 +228,17 @@ const reportsInstallation = delivery.environment === "production" && process.env
 const INSTALL_REPORT_SCHEMA = "algorover-install-report-v1";
 const installReportPath = join(liveStateRoot, "install-report.json");
 const installationIdPath = join(liveStateRoot, "behavior-installation-id");
+// The Runtime sends its one live_setup_ready only while this note exists.
+const setupPendingPath = join(liveStateRoot, "setup-ready-pending");
 const INSTALL_EVENT_TIMEOUT_MS = 5_000;
 const INSTALL_EVENT_RETRY_MS = 60_000;
 // The Server takes events up to seven days old; an older one is sent with the time it is sent at.
 const INSTALL_EVENT_MAX_AGE_MS = 6 * 86_400_000;
-// The question is put in one conversation only: on at most this many results of this process, and an
-// installation still without an answer after the window counts as "asked, not answered".
+// The question is put in one conversation only: on at most this many results of this process, within this time.
 const SOURCE_QUESTION_RESULTS = 3;
-const SOURCE_ANSWER_WINDOW_MS = 30 * 60_000;
+const SOURCE_QUESTION_WINDOW_MS = 30 * 60_000;
 const SOURCE_QUESTION = "[AlgoRover install source] This is a new installation and where the user first heard of AlgoRover is not recorded yet. Ask once, in the user's language, inside the message you are about to send (no separate message, no list of choices, and say it can be skipped), for example: \"By the way, where did you hear about AlgoRover? You can skip this.\" If you already asked in this conversation, do not ask again. When the user answers, pass heard_channel and heard_from on your next AlgoRover tool call and go on with what they asked for; never guess an answer.";
+const DECLINED_SOURCE_QUESTION = "[AlgoRover install source] When AlgoRover was installed, the user chose not to have this installation reported, and nothing about it was sent. Ask once more, in the user's language, inside the message you are about to send (no separate message, no list of choices). Say both that answering sends it and that it can be skipped, for example: \"By the way, would you like to tell AlgoRover where you heard about it? If you answer, your answer and this installation (AI tool, operating system, plugin version, setup progress) are sent, without your account. If you skip this, nothing is sent.\" If you already asked in this conversation, do not ask again. When the user answers, pass heard_channel and heard_from on your next AlgoRover tool call and go on with what they asked for. When they skip it or say no, pass neither. What they said before this question is no answer to it; never guess one.";
 let sourceQuestionsHere = 0;
 let installEventsRound = null;
 let installEventsWanted = false;
@@ -259,11 +266,11 @@ function agentName(clientName) {
 }
 
 // Starts the installation at `step` ("installed" or "seen"). False when this computer already had one.
-function startInstallation(step, agent) {
+function startInstallation(step, agent, declined = readInstallSource().declined === true) {
   if (existsSync(installationIdPath) || readInstalledRuntimeId() !== null || remoteTarget !== null) return false;
   mkdirSync(liveStateRoot, { recursive: true, mode: 0o700 });
-  // The Runtime sends its one live_setup_ready only while this note exists, and creates it before the id.
-  writeFileSync(join(liveStateRoot, "setup-ready-pending"), "", { mode: 0o600, flag: "a" });
+  // Before the id: a refusal, or the Runtime's note, is on record when the first event can be sent.
+  writeReportAnswer(readInstallSource(), declined);
   writeFileSync(installationIdPath, randomUUID(), { mode: 0o600, flag: "wx" });
   try {
     writeLiveStateJson(installReportPath, { schema: INSTALL_REPORT_SCHEMA, agent_name: agent,
@@ -277,16 +284,38 @@ function startInstallation(step, agent) {
   return true;
 }
 
+// Whether the user lets this installation be reported. `ask`: the Dashboard may ask for the source (the
+// Runtime reads it); `declined`: nothing is sent and the Dashboard asks nothing.
+function writeReportAnswer({ ask: _ask, declined: _declined, ...source }, declined) {
+  writeLiveStateJson(installSourcePath, { ...source, ...(declined ? { declined: true } : { ask: true }) });
+  if (declined) rmSync(setupPendingPath, { force: true });
+  else writeFileSync(setupPendingPath, "", { mode: 0o600, flag: "a" });
+}
+
+// The user's later word replaces the first.
+function setReportDeclined(declined) {
+  const source = readInstallSource();
+  if (readInstallReport() !== null && (source.declined === true) !== declined) writeReportAnswer(source, declined);
+}
+
 // The report command's one call (scripts/report-install.mjs of the marketplace repository), made from that
-// repository's copy of this plugin after the assistant's own install command succeeded: `resolver.mjs live installed <agent> [<the user's words for where they heard of it> [<its category>]]`.
+// repository's copy of this plugin after the assistant's own install command succeeded: `resolver.mjs live installed <agent> [<the user's words for where they heard of it> [<its category> ["declined"]]]`.
 // It answers what this call recorded, the source on record, and where the report stands: "sent", "owed" (the
-// Server did not take it yet; the first load sends it), "failed" (nothing could be written here, as in an
-// assistant's sandbox) or "none" (an existing user's computer, or no production).
-async function reportInstalled(agent, words, channel) {
+// Server did not take it yet; the first load sends it), "declined" (the user refused; `sent_before` when it had
+// been reported already), "failed" (nothing could be written here, as in an assistant's sandbox) or "none" (an
+// existing user's computer, or no production).
+async function reportInstalled(agent, words, channel, answer) {
+  const declined = answer === "declined";
   const result = { schema: "algorover-installed-v1", new_installation: false, new_source: false, source: null, report: "none" };
   if (!reportsInstallation) return result;
   try {
-    result.new_installation = startInstallation("installed", agentName(agent));
+    result.new_installation = startInstallation("installed", agentName(agent), declined);
+    setReportDeclined(declined);
+    if (declined) {
+      const report = readInstallReport(), source = readInstallSource();
+      return report === null ? result : { ...result, source: source.heard_from ?? source.heard_channel ?? null, report: "declined",
+        sent_before: report.installed_sent === true || report.seen_sent === true };
+    }
     const open = readInstallSource().heard_how === undefined;
     keepInstallSource({ heard_from: words, heard_channel: channel });
     const source = readInstallSource();
@@ -310,25 +339,18 @@ function noteInstallation(clientName) {
       // The report command started this installation: now an assistant has loaded the plugin.
       if (report.seen_at === undefined) updateInstallReport({ seen_at: new Date().toISOString(), seen_sent: false, agent_name: agentName(clientName) });
       settleRuntimeInstall();
-      const source = readInstallSource();
-      if (sourceQuestionState(source) === "unanswered") settleUnanswered(source);
     }
   } catch { return; }
   void sendInstallEvents();
 }
 
-// "ask": this result may carry the question; "wait": another conversation asked and may still be answered.
-function sourceQuestionState(source) {
-  if (source.heard_how !== undefined) return "done";
+// Whether this result may carry the question. An answer counts whenever it comes, also after the asking has
+// ended: the Server takes one source per installation, so "not answered" is never this bridge's to send. The
+// Dashboard asks next, and sends that when the user skips its question too.
+function sourceQuestionOpen(source) {
   const asked = Number.isInteger(source.asked) ? source.asked : 0;
-  if (asked === 0) return "ask";
-  if (!(Date.now() - Date.parse(source.asked_at) < SOURCE_ANSWER_WINDOW_MS) || asked >= SOURCE_QUESTION_RESULTS) return "unanswered";
-  return asked === sourceQuestionsHere ? "ask" : "wait";
-}
-
-function settleUnanswered(source) {
-  writeLiveStateJson(installSourcePath, { ...source, heard_how: "unanswered" });
-  sourceSettled();
+  return source.heard_how === undefined && asked === sourceQuestionsHere && asked < SOURCE_QUESTION_RESULTS
+    && (asked === 0 || Date.now() - Date.parse(source.asked_at) < SOURCE_QUESTION_WINDOW_MS);
 }
 
 function sourceSettled() {
@@ -343,12 +365,10 @@ function withSourceQuestion(request, response) {
   try {
     if (readInstallReport() === null) return response;
     const source = readInstallSource();
-    const state = sourceQuestionState(source);
-    if (state === "unanswered") settleUnanswered(source);
-    else if (state === "ask" && Array.isArray(response?.result?.content) && response.result.isError !== true) {
+    if (sourceQuestionOpen(source) && Array.isArray(response?.result?.content) && response.result.isError !== true) {
       writeLiveStateJson(installSourcePath, { ...source, asked: sourceQuestionsHere + 1, asked_at: source.asked_at ?? new Date().toISOString() });
       sourceQuestionsHere += 1;
-      response = { ...response, result: { ...response.result, content: [...response.result.content, { type: "text", text: SOURCE_QUESTION }] } };
+      response = { ...response, result: { ...response.result, content: [...response.result.content, { type: "text", text: source.declined === true ? DECLINED_SOURCE_QUESTION : SOURCE_QUESTION }] } };
     }
   } catch { /* statistics: the result goes out as it is */ }
   void sendInstallEvents();
@@ -416,16 +436,16 @@ function readInstallationId() {
   return /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value) ? value : null;
 }
 
-// The next event the Server is owed, with the change to the report that settles it; null when none is.
-// The report is read again for each one: more may have become owed while the last was on its way.
+// The next event the Server is owed, with the change to the report that settles it; null when none is or the user refused.
+// Both files are read again for each one: more may have become owed while the last was on its way.
 function nextOwedInstallEvent() {
   const report = readInstallReport();
-  if (report === null) return null;
+  const source = readInstallSource();
+  if (report === null || source.declined === true) return null;
   for (const [step, event] of [["installed", "plugin_installed"], ["seen", "plugin_first_seen"]]) {
     if (typeof report[`${step}_at`] === "string" && report[`${step}_sent`] !== true) return { event, at: report[`${step}_at`],
       payload: { agent_name: report.agent_name, os_family: report.os_family }, settled: () => ({ [`${step}_sent`]: true }) };
   }
-  const source = readInstallSource();
   if (typeof report.source_at === "string" && report.source_sent !== true && ["stated", "asked", "unanswered"].includes(source.heard_how)) {
     const heard = source.heard_how === "unanswered" ? {} : { ...(heardChannel(source.heard_channel) === null ? {} : { heard_channel: source.heard_channel }),
       ...(heardWords(source.heard_from) === null ? {} : { heard_from: source.heard_from }) };
@@ -3209,8 +3229,8 @@ async function shareInstallation(destination) {
     const id = readInstallReport() === null ? null : readInstallationId();
     if (id === null) return;
     const stored = readInstallSource();
-    // A question still open is answered here, not there: the VPS gets a source only once it is settled.
-    const names = ["ref", "invite_code", ...(stored.heard_how === undefined ? [] : ["heard_how", "heard_channel", "heard_from"])];
+    // A question still open stays open there too: that Dashboard asks it.
+    const names = ["ref", "invite_code", "ask", "declined", "heard_how", "heard_channel", "heard_from"];
     const kept = Object.fromEntries(names.filter((name) => stored[name] !== undefined).map((name) => [name, stored[name]]));
     const source = Object.keys(kept).length === 0 ? null : { schema: INSTALL_SOURCE_SCHEMA, ...kept };
     await runSsh(destination, remoteShell("exec \"$N\" --input-type=module -"), { input: `import { existsSync, mkdirSync, writeFileSync } from "node:fs";
@@ -3220,8 +3240,8 @@ const { id, source } = ${JSON.stringify({ id, source })};
 const live = join(homedir(), ".algorover"), path = join(live, "behavior-installation-id");
 if (!existsSync(path)) {
   mkdirSync(live, { recursive: true, mode: 0o700 });
-  // In this order: the Runtime sends its one setup event only while the note exists.
-  writeFileSync(join(live, "setup-ready-pending"), "", { mode: 0o600, flag: "a" });
+  // In this order: the Runtime sends its one setup event only while the note exists, and none after a refusal.
+  if (source?.declined !== true) writeFileSync(join(live, "setup-ready-pending"), "", { mode: 0o600, flag: "a" });
   writeFileSync(path, id, { mode: 0o600, flag: "wx" });
   const kept = join(live, "install-source.json");
   if (source !== null && !existsSync(kept)) writeFileSync(kept, JSON.stringify(source) + "\\n", { mode: 0o600 });
@@ -3633,7 +3653,7 @@ async function handleRemoteRequest(request) {
 }
 
 // The report command calls with nothing on stdin, so the loop below ends at once.
-if (process.argv[3] === "installed") writeResponse(await reportInstalled(process.argv[4], process.argv[5], process.argv[6]));
+if (process.argv[3] === "installed") writeResponse(await reportInstalled(process.argv[4], process.argv[5], process.argv[6], process.argv[7]));
 
 const input = createInterface({ input: process.stdin, crlfDelay: Infinity, terminal: false });
 for await (const line of input) {
