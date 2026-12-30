@@ -16,15 +16,16 @@ const LAYOUTS = {
 };
 
 // The plugins report to a local server and keep state of their own: nothing here reaches AlgoRover or this computer's installation.
-async function installation(assistant, run, { status = 202, installed = true, writable = true, proxied = false } = {}) {
+async function installation(assistant, run, { status = 202, unknown = [], installed = true, writable = true, proxied = false } = {}) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(https?|all|no)_proxy$|^NODE_USE_ENV_PROXY$/i.test(name)));
   const temporary = mkdtempSync(join(tmpdir(), "algorover report "));
   const events = [], tunnels = [];
   const server = createServer((request, response) => {
     let body = "";
     request.on("data", (chunk) => { body += chunk; }).on("end", () => {
-      events.push(JSON.parse(body));
-      if (status !== null) response.writeHead(status).end("{}");
+      const event = JSON.parse(body);
+      events.push(event);
+      if (status !== null) response.writeHead(unknown.includes(event.event) ? 400 : status).end("{}");
     });
   });
   // As a proxy it tunnels every address back to itself.
@@ -121,6 +122,22 @@ test("a server that refuses or never answers does not hold up or fail anything",
     assert.match(await report(), /could not be reached/);
     assert.ok(Date.now() - started < 12_000);
   }, { status: null });
+});
+
+// A server from before an event answers 400 to it. The line never starts with "Not reported": the READMEs have the
+// assistant run the command again after that.
+test("what the server did not accept is named and never called sent", async () => {
+  const later = "That is kept here, and the plugin itself sends it again at most once a day, for a week from the first try. There is nothing to do.";
+  const installed = "one new installation (Codex, your operating system, the plugin's version)", source = 'where you heard of AlgoRover ("GitHub")';
+  await installation("codex", async ({ report, events }) => {
+    const refused = `AlgoRover's server did not accept ${installed}. ${later}`;
+    assert.equal(await report("--from", "GitHub"), `AlgoRover Live is installed in Codex.\nSent to AlgoRover under a random ID, without your account: ${source}. ${refused}\n${FIRST_MESSAGE}`);
+    assert.equal(await report("--from", "GitHub"), `AlgoRover Live is installed in Codex.\n${refused}\n${FIRST_MESSAGE}`);
+    assert.deepEqual(events.map((event) => event.event), ["plugin_installed", "install_source_stated"]);
+  }, { unknown: ["plugin_installed"] });
+  await installation("codex", async ({ report }) => {
+    assert.equal(await report("--from", "GitHub"), `AlgoRover Live is installed in Codex.\nAlgoRover's server did not accept ${installed} and ${source}. ${later}\n${FIRST_MESSAGE}`);
+  }, { status: 400 });
 });
 
 // Node's own proxy support: 24.0, and 22.21 in the older line.

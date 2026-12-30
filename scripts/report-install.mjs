@@ -72,10 +72,15 @@ function reportLine(label, declined, reported) {
     // With a source on record there is nothing left to ask.
     return reported.source ? kept : `${kept} AlgoRover asks once more in the first chat, and only an answer there sends it.`;
   }
-  const parts = [reported.new_installation && `one new installation (${label}, your operating system, the plugin's version)`,
-    reported.new_source && `where you heard of AlgoRover ("${reported.source}")`].filter(Boolean).join(" and ");
+  const texts = { installation: `one new installation (${label}, your operating system, the plugin's version)`, source: `where you heard of AlgoRover ("${reported.source}")` };
+  const list = (names) => names.map((name) => texts[name]).join(" and ");
+  const refused = reported.refused ?? [];
+  const parts = list([reported.new_installation && "installation", reported.new_source && "source"].filter((name) => name && !refused.includes(name)));
   if (reported.report === "owed") return `AlgoRover could not be reached for all of this: ${parts || "the installation"}. What is missing is kept here and sent when the plugin is first loaded.`;
-  return parts ? `Sent to AlgoRover under a random ID, without your account: ${parts}. Nothing else.` : "This installation was already reported.";
+  const sent = `Sent to AlgoRover under a random ID, without your account: ${parts}.`;
+  // Not "Not reported": the READMEs have the assistant run this again after that, which changes nothing here.
+  if (reported.report === "refused") return `${parts ? `${sent} ` : ""}AlgoRover's server did not accept ${list(refused)}. That is kept here, and the plugin itself sends it again at most once a day, for a week from the first try. There is nothing to do.`;
+  return parts ? `${sent} Nothing else.` : "This installation was already reported.";
 }
 
 function outcome() {

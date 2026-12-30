@@ -234,6 +234,11 @@ const INSTALL_EVENT_TIMEOUT_MS = 5_000;
 const INSTALL_EVENT_RETRY_MS = 60_000;
 // The Server takes events up to seven days old; an older one is sent with the time it is sent at.
 const INSTALL_EVENT_MAX_AGE_MS = 6 * 86_400_000;
+// An event the Server refused is sent again this often, until this long after its first refusal.
+const INSTALL_EVENT_REFUSED_RETRY_MS = 86_400_000;
+const INSTALL_EVENT_REFUSED_MAX_MS = 7 * 86_400_000;
+// The steps install-report.json keeps as <step>_at and <step>_sent, with the event that reports each.
+const INSTALL_STEP_EVENTS = { installed: "plugin_installed", seen: "plugin_first_seen", source: "install_source_stated" };
 // The question is put in one conversation only: on at most this many results of this process, within this time.
 const SOURCE_QUESTION_RESULTS = 3;
 const SOURCE_QUESTION_WINDOW_MS = 30 * 60_000;
@@ -301,8 +306,9 @@ function setReportDeclined(declined) {
 // The report command's one call (scripts/report-install.mjs of the marketplace repository), made from that
 // repository's copy of this plugin after the assistant's own install command succeeded: `resolver.mjs live installed <agent> [<the user's words for where they heard of it> [<its category> ["declined"]]]`.
 // It answers what this call recorded, the source on record, and where the report stands: "sent", "owed" (the
-// Server did not take it yet; the first load sends it), "declined" (the user refused; `sent_before` when it had
-// been reported already), "failed" (nothing could be written here, as in an assistant's sandbox) or "none" (an
+// Server gave no answer yet; the first load sends it), "refused" (the Server did not accept what `refused` names,
+// "installation" or "source"; it is sent again later), "declined" (the user refused; `sent_before` when any of it
+// had gone out already), "failed" (nothing could be written here, as in an assistant's sandbox) or "none" (an
 // existing user's computer, or no production).
 async function reportInstalled(agent, words, channel, answer) {
   const declined = answer === "declined";
@@ -314,7 +320,7 @@ async function reportInstalled(agent, words, channel, answer) {
     if (declined) {
       const report = readInstallReport(), source = readInstallSource();
       return report === null ? result : { ...result, source: source.heard_from ?? source.heard_channel ?? null, report: "declined",
-        sent_before: report.installed_sent === true || report.seen_sent === true };
+        sent_before: report.installed_sent === true || report.seen_sent === true || report.refused !== undefined };
     }
     const open = readInstallSource().heard_how === undefined;
     keepInstallSource({ heard_from: words, heard_channel: channel });
@@ -324,8 +330,21 @@ async function reportInstalled(agent, words, channel, answer) {
   } catch { result.report = "failed"; }
   await sendInstallEvents();
   const report = readInstallReport();
-  if (report !== null) result.report = report.installed_sent !== false && report.source_sent !== false ? "sent" : "owed";
-  return result;
+  if (report === null) return result;
+  // The Server counts an installation from either of its two steps.
+  const states = { installation: installReportState(report, ["installed", "seen"]), source: installReportState(report, ["source"]) };
+  const refused = Object.keys(states).filter((name) => states[name] === "refused");
+  if (Object.values(states).includes("owed")) return { ...result, report: "owed" };
+  return refused.length > 0 ? { ...result, report: "refused", refused } : { ...result, report: "sent" };
+}
+
+// "sent" once the Server took one of these steps, "refused" when it accepted none of them, "owed" while one is
+// still without an answer; null when none of them happened.
+function installReportState(report, steps) {
+  const noted = steps.filter((step) => typeof report[`${step}_at`] === "string");
+  if (noted.length === 0) return null;
+  if (noted.some((step) => report[`${step}_sent`] === true)) return "sent";
+  return noted.every((step) => report.refused?.[INSTALL_STEP_EVENTS[step]] !== undefined) ? "refused" : "owed";
 }
 
 // Called when an assistant initializes this bridge.
@@ -437,43 +456,59 @@ function readInstallationId() {
 }
 
 // The next event the Server is owed, with the change to the report that settles it; null when none is or the user refused.
-// Both files are read again for each one: more may have become owed while the last was on its way.
+// Both files are read again for each one: more may have become owed while the last was on its way. One the Server
+// refused is left out until it is due again, so it never holds up the others.
 function nextOwedInstallEvent() {
   const report = readInstallReport();
   const source = readInstallSource();
   if (report === null || source.declined === true) return null;
-  for (const [step, event] of [["installed", "plugin_installed"], ["seen", "plugin_first_seen"]]) {
-    if (typeof report[`${step}_at`] === "string" && report[`${step}_sent`] !== true) return { event, at: report[`${step}_at`],
+  const due = (name) => {
+    const refusal = report.refused?.[name];
+    return refusal === undefined || (Date.now() - Date.parse(refusal.last) >= INSTALL_EVENT_REFUSED_RETRY_MS
+      && Date.now() - Date.parse(refusal.first) < INSTALL_EVENT_REFUSED_MAX_MS);
+  };
+  const open = (step) => typeof report[`${step}_at`] === "string" && report[`${step}_sent`] !== true && due(INSTALL_STEP_EVENTS[step]);
+  for (const step of ["installed", "seen"]) {
+    const event = INSTALL_STEP_EVENTS[step];
+    if (open(step)) return { event, name: event, at: report[`${step}_at`],
       payload: { agent_name: report.agent_name, os_family: report.os_family }, settled: () => ({ [`${step}_sent`]: true }) };
   }
-  if (typeof report.source_at === "string" && report.source_sent !== true && ["stated", "asked", "unanswered"].includes(source.heard_how)) {
+  if (open("source") && ["stated", "asked", "unanswered"].includes(source.heard_how)) {
     const heard = source.heard_how === "unanswered" ? {} : { ...(heardChannel(source.heard_channel) === null ? {} : { heard_channel: source.heard_channel }),
       ...(heardWords(source.heard_from) === null ? {} : { heard_from: source.heard_from }) };
-    return { event: "install_source_stated", at: report.source_at, payload: { heard_how: source.heard_how, ...heard }, settled: () => ({ source_sent: true }) };
+    return { event: INSTALL_STEP_EVENTS.source, name: INSTALL_STEP_EVENTS.source, at: report.source_at, payload: { heard_how: source.heard_how, ...heard }, settled: () => ({ source_sent: true }) };
   }
   const steps = Array.isArray(report.runtime) ? report.runtime : [];
-  const step = steps.find((item) => item.sent !== true);
+  const nameOf = (item) => item.error_code === undefined ? item.event : `${item.event}:${item.error_code}`;
+  const step = steps.find((item) => item.sent !== true && due(nameOf(item)));
   if (step === undefined) return null;
   const { event, at, sent: _sent, ...payload } = step;
-  return { event, at, payload, name: payload.error_code === undefined ? event : `${event}:${payload.error_code}`,
+  return { event, at, payload, name: nameOf(step),
     settled: () => ({ runtime: readInstallReport().runtime.map((item) => item.event === event && item.error_code === payload.error_code ? { ...item, sent: true } : item) }) };
 }
 
-// False when the Server did not answer for good, which ends the round.
+// The change to the report that keeps a refusal of the event `name`.
+function refusedInstallEvent(name) {
+  const { refused } = readInstallReport(), last = new Date().toISOString();
+  return { refused: { ...refused, [name]: { first: refused?.[name]?.first ?? last, last } } };
+}
+
+// False when the Server gave no answer, which ends the round.
 async function sendOwedInstallEvents() {
   if (readInstallReport() === null) return true;
   const installationId = readInstallationId();
   if (installationId === null) return true;
   for (let owed = nextOwedInstallEvent(); owed !== null; owed = nextOwedInstallEvent()) {
-    if (!(await postInstallEvent(installationId, owed))) return false;
-    updateInstallReport(owed.settled());
+    const answer = await postInstallEvent(installationId, owed);
+    if (answer === null) return false;
+    updateInstallReport(answer === "accepted" ? owed.settled() : refusedInstallEvent(owed.name));
   }
   return true;
 }
 
-// True when the Server answered for good: it took the event, or it does not know this one (400, or 404 without the
-// route), which sending again cannot change. Any other refusal, as a firewall's 403, is not the Server's answer.
-async function postInstallEvent(installationId, { event, at, payload, name = event }) {
+// "accepted"; "refused" when the Server does not know this event (400, or 404 without the route), which only a newer
+// Server changes; null when it gave no answer. Any other refusal, as a firewall's 403, is not the Server's answer.
+async function postInstallEvent(installationId, { event, at, payload, name }) {
   const occurred = Date.parse(at);
   const body = { event_id: uuid5(installationId, name), event,
     occurred_at: Date.now() - occurred < INSTALL_EVENT_MAX_AGE_MS ? new Date(occurred).toISOString() : new Date().toISOString(),
@@ -486,9 +521,10 @@ async function postInstallEvent(installationId, { event, at, payload, name = eve
     status = response.status;
     await response.arrayBuffer().catch(() => undefined);
   } catch { status = 0; }
-  if ((status >= 200 && status < 300) || status === 400 || status === 404) return true;
+  if (status >= 200 && status < 300) return "accepted";
+  if (status === 400 || status === 404) return "refused";
   installEventsRetryAt = Date.now() + INSTALL_EVENT_RETRY_MS;
-  return false;
+  return null;
 }
 
 async function handleRequest(request) {
